@@ -1,0 +1,618 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+import '../providers/app_state.dart';
+import '../services/ai_service.dart';
+import '../models/models.dart';
+import '../utils/theme.dart';
+
+class AnalysisScreen extends StatefulWidget {
+  const AnalysisScreen({Key? key}) : super(key: key);
+
+  @override
+  State<AnalysisScreen> createState() => _AnalysisScreenState();
+}
+
+class _AnalysisScreenState extends State<AnalysisScreen> {
+  String _timeRange = "30d";
+  bool _loading = false;
+  Map<String, dynamic>? _analysis;
+  bool _showDeepDive = false;
+
+  final Map<String, String> _timeRangeLabels = {
+    "7d": "7 Days",
+    "14d": "14 Days",
+    "30d": "30 Days",
+    "3m": "3 Months",
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fetchAndAnalyze(_timeRange);
+    });
+  }
+
+  Future<void> _fetchAndAnalyze(String range, {bool force = false}) async {
+    // Check key
+    final appState = Provider.of<AppState>(context, listen: false);
+    final apiKey = appState.getActiveApiKey();
+
+    if (apiKey.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Please enter your \${appState.defaultProvider} API key in Settings first.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _analysis = null;
+      _showDeepDive = false;
+    });
+
+    try {
+      // Check overall entry count
+      if (appState.recentEntries.length < 4) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "You need at least 4 entries across all trackers to generate an analysis.",
+            ),
+          ),
+        );
+        setState(() => _loading = false);
+        return;
+      }
+
+      // Check analysis cooldown (3 days)
+      if (appState.lastAnalysisTime != null) {
+        final daysSinceLast = DateTime.now()
+            .difference(appState.lastAnalysisTime!)
+            .inDays;
+        if (daysSinceLast < 3) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                "You can only generate a deep analysis once every 3 days. Please check back in ${3 - daysSinceLast} days.",
+              ),
+            ),
+          );
+          setState(() => _loading = false);
+          return;
+        }
+      }
+
+      // 1. Fetch trackers and entries
+      final trackers = appState.trackers;
+      final Map<String, List<Entry>> trackerEntries = {};
+
+      final cutoffDate = DateTime.now().subtract(_getDurationForRange(range));
+
+      for (var t in trackers) {
+        final entries = await appState.getEntriesForTracker(t.id);
+        final List<Entry> typedEntries = (entries as List).cast<Entry>();
+        final filtered = typedEntries
+            .where((e) => e.createdAt.isAfter(cutoffDate))
+            .toList();
+        if (filtered.isNotEmpty) {
+          trackerEntries[t.id] = filtered;
+        }
+      }
+
+      if (trackerEntries.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "No data found in the selected time range to analyze.",
+            ),
+          ),
+        );
+        setState(() => _loading = false);
+        return;
+      }
+
+      // Convert to format for AI
+      final activeTrackerData = [];
+      for (var t in trackers) {
+        if (trackerEntries.containsKey(t.id)) {
+          // get schema points
+          activeTrackerData.add({
+            'tracker_name': t.name,
+            'description': t.description,
+            'entries': trackerEntries[t.id]!
+                .map(
+                  (e) => {
+                    'date': e.createdAt.toIso8601String(),
+                    ...(jsonDecode(e.data) as Map<String, dynamic>),
+                  },
+                )
+                .toList(),
+          });
+        }
+      }
+
+      final result = await AIService.generateAnalysis(
+        activeTrackerData,
+        _timeRangeLabels[range]!,
+        appState.defaultProvider,
+        appState.defaultModel,
+        apiKey,
+      );
+
+      await appState.setLastAnalysisTime(DateTime.now());
+
+      setState(() {
+        _analysis = result;
+      });
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Analysis failed: \$e')));
+    } finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  Duration _getDurationForRange(String range) {
+    switch (range) {
+      case '7d':
+        return const Duration(days: 7);
+      case '14d':
+        return const Duration(days: 14);
+      case '30d':
+        return const Duration(days: 30);
+      case '3m':
+        return const Duration(days: 90);
+      default:
+        return const Duration(days: 30);
+    }
+  }
+
+  Widget _buildTimeRangeButtons() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: _timeRangeLabels.keys.map((range) {
+          final isSelected = _timeRange == range;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(_timeRangeLabels[range]!),
+              selected: isSelected,
+              onSelected: _loading
+                  ? null
+                  : (selected) {
+                      if (selected) {
+                        setState(() => _timeRange = range);
+                        _fetchAndAnalyze(range);
+                      }
+                    },
+              selectedColor: AppTheme.primary,
+              labelStyle: TextStyle(
+                color: isSelected
+                    ? Colors.white
+                    : (Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white70
+                          : Colors.black87),
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
+              backgroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.grey[800]
+                  : Colors.grey[200],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Analysis',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+        actions: [
+          IconButton(
+            icon: _loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: _loading
+                ? null
+                : () => _fetchAndAnalyze(_timeRange, force: true),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _buildTimeRangeButtons(),
+          const SizedBox(height: 24),
+
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.only(top: 64),
+              child: Center(
+                child: Column(
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text(
+                      'Analyzing your data...',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_analysis != null) ...[
+            // AI Insights
+            Row(
+              children: [
+                const Icon(
+                  Icons.auto_awesome,
+                  color: AppTheme.primary,
+                  size: 24,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'AI Insights',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Colors.indigo, Colors.purple],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.indigo.withOpacity(0.3),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Based on your last \${_timeRangeLabels[_timeRange]}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _analysis!['summary'] ?? '',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () =>
+                        setState(() => _showDeepDive = !_showDeepDive),
+                    icon: const Icon(
+                      Icons.psychology,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    label: Text(
+                      _showDeepDive ? 'Hide Deep Dive' : 'Read Deep Dive',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white.withOpacity(0.2),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_showDeepDive && _analysis!['deep_dive'] != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: isDark ? AppTheme.surfaceDark : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                  ),
+                ),
+                child: MarkdownBody(
+                  data: _analysis!['deep_dive'],
+                  styleSheet: MarkdownStyleSheet(
+                    p: TextStyle(
+                      color: isDark ? Colors.grey[300] : Colors.grey[800],
+                      fontSize: 14,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 32),
+
+            // Correlations
+            if (_analysis!['correlations'] != null &&
+                (_analysis!['correlations'] as List).isNotEmpty) ...[
+              Text(
+                'Correlations',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ...(_analysis!['correlations'] as List).map((corr) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppTheme.surfaceDark : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.grey[800]
+                                      : Colors.grey[100],
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  Icons.data_object,
+                                  size: 16,
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: Icon(
+                                  Icons.sync_alt,
+                                  size: 16,
+                                  color: Colors.grey[400],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.grey[800]
+                                      : Colors.grey[100],
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  Icons.data_object,
+                                  size: 16,
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              corr['strength'] ?? '',
+                              style: const TextStyle(
+                                color: Colors.green,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '${corr["variable1"]} & ${corr["variable2"]}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        corr['description'] ?? '',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ],
+
+            const SizedBox(height: 24),
+
+            // Trends
+            if (_analysis!['trends'] != null &&
+                (_analysis!['trends'] as List).isNotEmpty) ...[
+              Text(
+                'Trends',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+              const SizedBox(height: 16),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 1.2,
+                ),
+                itemCount: (_analysis!['trends'] as List).length,
+                itemBuilder: (context, index) {
+                  final trend = _analysis!['trends'][index];
+                  IconData icon = Icons.trending_flat;
+                  Color iconColor = Colors.grey;
+                  if (trend['direction'] == 'up') {
+                    icon = Icons.trending_up;
+                    iconColor = Colors.green;
+                  }
+                  if (trend['direction'] == 'down') {
+                    icon = Icons.trending_down;
+                    iconColor = Colors.red;
+                  }
+
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppTheme.surfaceDark : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              (trend['metric'] as String).toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.grey[500]
+                                    : Colors.grey[400],
+                              ),
+                            ),
+                            Icon(icon, color: iconColor, size: 20),
+                          ],
+                        ),
+                        if (trend['percentage'] != null)
+                          Text(
+                            trend['percentage'],
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                        Text(
+                          trend['description'] ?? '',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+
+            const SizedBox(height: 48), // Bottom padding
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: 64),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.analytics,
+                      size: 64,
+                      color: isDark ? Colors.grey[800] : Colors.grey[300],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'No data found in the selected time range.',
+                      style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Add some entries to your trackers to generate insights.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[500] : Colors.grey[400],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
