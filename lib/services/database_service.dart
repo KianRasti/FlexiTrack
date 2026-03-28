@@ -23,14 +23,62 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 5,
       onCreate: _createDB,
+      onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
     );
   }
 
+  Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE trackers ADD COLUMN notification_type INTEGER DEFAULT 0',
+      );
+      await db.execute(
+        'ALTER TABLE trackers ADD COLUMN custom_msg_text TEXT DEFAULT NULL',
+      );
+      await db.execute('ALTER TABLE trackers ADD COLUMN scheduled_time TEXT');
+    }
+    if (oldVersion < 3) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS tracker_analyses (
+          id TEXT PRIMARY KEY,
+          tracker_id TEXT NOT NULL,
+          analysis_data TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (tracker_id) REFERENCES trackers(id) ON DELETE CASCADE
+        )
+      ''');
+    }
+    if (oldVersion < 4) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS overall_analyses (
+          id TEXT PRIMARY KEY,
+          analysis_data TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+    }
+    if (oldVersion < 5) {
+      await db.execute('ALTER TABLE trackers ADD COLUMN sharable_id TEXT');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS metadata (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
+    }
+  }
+
   Future _onConfigure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
+  }
+
+  Future<List<Tracker>> getAllTrackers() async {
+    final db = await database;
+    final List<Map<String, dynamic>> maps = await db.query('trackers');
+    return List.generate(maps.length, (i) => Tracker.fromMap(maps[i]));
   }
 
   Future _createDB(Database db, int version) async {
@@ -53,6 +101,10 @@ class DatabaseService {
         notifications_enabled BOOLEAN DEFAULT 0,
         category_id TEXT,
         pinned BOOLEAN DEFAULT 0,
+        notification_type INTEGER DEFAULT 0,
+        custom_msg_text TEXT,
+        scheduled_time TEXT,
+        sharable_id TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     ''');
@@ -64,6 +116,31 @@ class DatabaseService {
         data TEXT NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (tracker_id) REFERENCES trackers(id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE tracker_analyses (
+        id TEXT PRIMARY KEY,
+        tracker_id TEXT NOT NULL,
+        analysis_data TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (tracker_id) REFERENCES trackers(id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE overall_analyses (
+        id TEXT PRIMARY KEY,
+        analysis_data TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS metadata (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       )
     ''');
 
@@ -117,6 +194,27 @@ class DatabaseService {
   }
 
   // Categories
+  Future<String?> getMetadata(String key) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'metadata',
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+    if (result.isNotEmpty) {
+      return result.first['value'] as String?;
+    }
+    return null;
+  }
+
+  Future<void> setMetadata(String key, String value) async {
+    final db = await instance.database;
+    await db.insert('metadata', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<List<Category>> getCategories() async {
     final db = await instance.database;
     final result = await db.query('categories', orderBy: 'name ASC');
@@ -133,6 +231,52 @@ class DatabaseService {
     );
     await db.insert('categories', category.toMap());
     return category;
+  }
+
+  // ─── ANALYSES ─────────────────────────────────────────────────────────────
+  Future<void> saveAnalysis(TrackerAnalysis analysis) async {
+    final db = await instance.database;
+    await db.insert(
+      'tracker_analyses',
+      analysis.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<TrackerAnalysis>> getAnalysesForTracker(String trackerId) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'tracker_analyses',
+      where: 'tracker_id = ?',
+      whereArgs: [trackerId],
+      orderBy: 'created_at DESC',
+    );
+    return result.map((json) => TrackerAnalysis.fromMap(json)).toList();
+  }
+
+  Future<void> saveOverallAnalysis(TrackerAnalysis analysis) async {
+    final db = await instance.database;
+    await db.insert('overall_analyses', {
+      'id': analysis.id,
+      'analysis_data': analysis.analysisData,
+      'created_at': analysis.createdAt.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<List<TrackerAnalysis>> getOverallAnalyses() async {
+    final db = await instance.database;
+    final result = await db.query(
+      'overall_analyses',
+      orderBy: 'created_at DESC',
+    );
+    return result.map((json) {
+      return TrackerAnalysis(
+        id: json['id'] as String,
+        trackerId: 'OVERALL',
+        analysisData: json['analysis_data'] as String,
+        createdAt: DateTime.parse(json['created_at'] as String),
+      );
+    }).toList();
   }
 
   // Trackers

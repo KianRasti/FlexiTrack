@@ -103,6 +103,9 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       await _fetchData();
       await appState.fetchData(); // Update global state
 
+      // Scheduled notifications via NotificationService.syncTrackerNotifications
+      // handle reminders automatically — no manual trigger needed on entry save.
+
       if (mounted) {
         ScaffoldMessenger.of(
           context,

@@ -10,7 +10,9 @@ dependencies:
   fl_chart: ^1.1.1
   flutter:
     sdk: flutter
+  flutter_local_notifications: ^21.0.0
   flutter_markdown: ^0.7.7+1
+  flutter_secure_storage: ^10.0.0
   flutter_slidable: ^4.0.3
   flutter_svg: ^2.2.3
   google_generative_ai: ^0.4.7
@@ -19,16 +21,33 @@ dependencies:
   intl: ^0.20.2
   path: ^1.9.1
   path_provider: ^2.1.5
+  package_info_plus: ^8.2.0
   provider: ^6.1.5+1
   shared_preferences: ^2.5.4
+  showcaseview: ^5.0.1
   sqflite: ^2.4.2
+  timezone: ^0.11.0
   url_launcher: ^6.3.2
   uuid: ^4.5.3
+  workmanager: ^0.9.0
+  flutter_timezone: ^5.0.2
+  supabase_flutter: ^2.4.0
+  envied: ^0.5.4+1
+  google_mobile_ads: ^7.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.13.1
+  envied_generator: ^0.5.4+1
+  build_runner: ^2.4.9
+
+flutter_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icons/icon.png"
+  min_sdk_android: 21
 
 flutter:
   uses-material-design: true

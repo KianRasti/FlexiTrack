@@ -6,6 +6,8 @@ import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
+import '../widgets/limit_reached_modal.dart';
+import '../widgets/analysis_history_modal.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -31,7 +33,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _fetchAndAnalyze(_timeRange);
+      final appState = Provider.of<AppState>(context, listen: false);
+      if (appState.overallAnalyses.isNotEmpty) {
+        setState(() {
+          _analysis = jsonDecode(appState.overallAnalyses.first.analysisData);
+        });
+      }
     });
   }
 
@@ -53,8 +60,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
     setState(() {
       _loading = true;
-      _analysis = null;
-      _showDeepDive = false;
     });
 
     try {
@@ -71,22 +76,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         return;
       }
 
-      // Check analysis cooldown (3 days)
-      if (appState.lastAnalysisTime != null) {
-        final daysSinceLast = DateTime.now()
-            .difference(appState.lastAnalysisTime!)
-            .inDays;
-        if (daysSinceLast < 3) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                "You can only generate a deep analysis once every 3 days. Please check back in ${3 - daysSinceLast} days.",
-              ),
-            ),
-          );
-          setState(() => _loading = false);
-          return;
+      // Check analysis limits (3-day cooldown or ad tokens)
+      if (!await appState.canPerformAnalysis()) {
+        if (mounted) {
+          showAnalysisLimitModal(context);
         }
+        setState(() => _loading = false);
+        return;
       }
 
       // 1. Fetch trackers and entries
@@ -138,6 +134,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         }
       }
 
+      if (!mounted) return;
+      setState(() => _timeRange = range);
+
       final result = await AIService.generateAnalysis(
         activeTrackerData,
         _timeRangeLabels[range]!,
@@ -146,10 +145,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         apiKey,
       );
 
-      await appState.setLastAnalysisTime(DateTime.now());
+      await appState.consumeAnalysisToken();
+      await appState.saveAnalysisResult(result);
 
       setState(() {
         _analysis = result;
+        _showDeepDive = false;
       });
     } catch (e) {
       ScaffoldMessenger.of(
@@ -190,7 +191,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   ? null
                   : (selected) {
                       if (selected) {
-                        setState(() => _timeRange = range);
                         _fetchAndAnalyze(range);
                       }
                     },
@@ -225,6 +225,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.history),
+            onPressed: () => showAnalysisHistoryModal(context),
+          ),
+          IconButton(
             icon: _loading
                 ? const SizedBox(
                     width: 20,
@@ -255,6 +259,55 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     Text(
                       'Analyzing your data...',
                       style: TextStyle(color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_analysis == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 64),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome,
+                      size: 64,
+                      color: isDark ? Colors.grey[700] : Colors.grey[300],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Ready for Insights?',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Generate your deep AI analysis for the selected time range.',
+                      style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 32),
+                    ElevatedButton.icon(
+                      onPressed: () => _fetchAndAnalyze(_timeRange),
+                      icon: const Icon(Icons.analytics),
+                      label: const Text('Generate Analysis'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 32,
+                          vertical: 16,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -302,7 +355,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Based on your last \${_timeRangeLabels[_timeRange]}',
+                    'Based on your last ${_timeRangeLabels[_timeRange]}',
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 12,

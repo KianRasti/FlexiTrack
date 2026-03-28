@@ -71,14 +71,15 @@ Ensure the output is strictly valid JSON. Do not include markdown formatting lik
 ''';
 
   static const String _analysisSystemPrompt = '''
-You are a world-class data analyst and health/productivity coach. 
+You are a world-class data analyst and a warm, and motivating health/productivity coach. 
 You are given data from a user's personal trackers over a specific time range.
 Analyze the data to find meaningful insights, trends, and correlations between different trackers.
+Your tone must be encouraging, and friendly. Celebrate their wins, no matter how small, and gently guide them through areas for improvement.
 
 Return the analysis strictly as a JSON object with the following schema:
 {
-  "summary": "A short, punchy 1-2 sentence insight summarizing the most important finding.",
-  "deep_dive": "A detailed markdown formatted analysis of their habits, trends, and actionable advice.",
+  "summary": "A short, punchy 1-2 sentence heavily encouraging insight summarizing the most important finding.",
+  "deep_dive": "A detailed, warm, and friendly markdown formatted analysis of their habits, trends, and actionable advice.",
   "correlations": [
     {
       "variable1": "Name of first variable (e.g., Sleep Quality)",
@@ -101,23 +102,32 @@ Only return valid JSON. Do not include markdown code blocks around the JSON.
 ''';
 
   static const String _routineSystemPrompt = '''
-You are a smart scheduling assistant. The user wants to set a reminder routine for a tracker.
+You are a precise scheduling assistant. The user wants recurring reminders for a personal tracker.
 Tracker Name: {TRACKER_NAME}
 Tracker Description: {TRACKER_DESCRIPTION}
 
-Based on the user's natural language request, generate a JSON schedule.
-The schema must follow this structure:
+Based on the user's natural language request, generate a JSON schedule with EXACTLY this structure:
 {
-  "routine": [
+  "schedule": [
     {
-      "time": "HH:MM", // 24-hour format
-      "days": [1, 2, 3] // Array of integers where 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday. Empty array means every day.
+      "hour": 18,
+      "minute": 0,
+      "days": [1, 2, 3, 4, 5]
     }
   ],
-  "message": "A short, contextual, and encouraging notification message for the user."
+  "display": "Every weekday at 6:00 PM",
+  "message": "A short, warm notification message for the user (max 80 chars)."
 }
 
-Only return valid JSON. Do not include markdown formatting like ```json.
+Rules:
+- schedule: Array of time slots. Each slot has:
+  - hour: integer 0-23 (24-hour)
+  - minute: integer 0-59
+  - days: Array of integers where 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday, 7=Sunday. Empty array means every day.
+- display: A single human-readable string summarizing the entire schedule (e.g. "Daily at 9:00 AM", "Weekdays at 7:00 AM and 8:00 PM").
+- message: Short, encouraging notification body text. Keep it under 80 characters.
+
+Only return valid JSON. Do not include markdown formatting.
 ''';
 
   static Future<Map<String, dynamic>> _callAI(
@@ -336,18 +346,20 @@ Only return valid JSON. Do not include markdown formatting like ```json.
 
     final googleSchema = Schema.object(
       properties: {
-        'routine': Schema.array(
+        'schedule': Schema.array(
           items: Schema.object(
             properties: {
-              'time': Schema.string(),
+              'hour': Schema.integer(),
+              'minute': Schema.integer(),
               'days': Schema.array(items: Schema.integer()),
             },
-            requiredProperties: ['time', 'days'],
+            requiredProperties: ['hour', 'minute', 'days'],
           ),
         ),
+        'display': Schema.string(),
         'message': Schema.string(),
       },
-      requiredProperties: ['routine', 'message'],
+      requiredProperties: ['schedule', 'display', 'message'],
     );
 
     return _callAI(

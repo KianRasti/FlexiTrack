@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
+import '../widgets/limit_reached_modal.dart';
+import '../widgets/feedback_modal.dart';
+import '../services/telemetry_service.dart'; // Added Telemetry import
 import 'settings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -76,11 +79,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  // Calculate day streak based on recentEntries
   int _calculateStreak(AppState appState) {
     if (appState.recentEntries.isEmpty) return 0;
 
-    // Sort descending
     final dates = appState.recentEntries.map((e) => e.createdAt).toList();
     dates.sort((a, b) => b.compareTo(a));
 
@@ -89,7 +90,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     DateTime today = DateTime(now.year, now.month, now.day);
     DateTime yesterday = today.subtract(const Duration(days: 1));
 
-    // Get unique date strings (yyyy-mm-dd)
     final uniqueDates = dates
         .map((d) => '${d.year}-${d.month}-${d.day}')
         .toSet();
@@ -102,7 +102,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     )) {
       checkDate = yesterday;
     } else {
-      return 0; // No entry today or yesterday
+      return 0;
     }
 
     while (true) {
@@ -134,6 +134,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
         ),
         actions: [
+          if (!_isEditing)
+            IconButton(
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => const FeedbackModal(),
+                );
+              },
+              icon: const Icon(
+                Icons.feedback_outlined,
+                color: AppTheme.primary,
+              ),
+              tooltip: 'Send Feedback',
+            ),
           TextButton(
             onPressed: () {
               if (_isEditing) {
@@ -155,10 +171,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         children: [
-          // Profile Info
           Column(
             children: [
-              // Avatar
               Container(
                 width: 96,
                 height: 96,
@@ -179,7 +193,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: ClipOval(
                   child: Container(
                     color: isDark ? Colors.grey[800] : Colors.grey[200],
-                    // Changed to load standard asset images
                     child: _currentAvatar.startsWith('assets/')
                         ? Image.asset(_currentAvatar, fit: BoxFit.cover)
                         : _currentAvatar.isNotEmpty &&
@@ -287,7 +300,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           const SizedBox(height: 32),
 
-          // Stats Grid
           Row(
             children: [
               Expanded(
@@ -384,19 +396,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           const SizedBox(height: 32),
 
-          // Upgrade to Pro Banner
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppTheme.primary, Colors.indigo],
+              gradient: LinearGradient(
+                colors: appState.hasJoinedWaitlist
+                    ? [Colors.amber[700]!, Colors.orange[900]!]
+                    : [AppTheme.primary, Colors.indigo],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.primary.withOpacity(0.3),
+                  color:
+                      (appState.hasJoinedWaitlist
+                              ? Colors.orange
+                              : AppTheme.primary)
+                          .withOpacity(0.3),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -406,16 +423,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  children: const [
+                  children: [
                     Icon(
-                      Icons.workspace_premium,
+                      appState.hasJoinedWaitlist
+                          ? Icons.auto_awesome
+                          : Icons.workspace_premium,
                       color: Colors.yellow,
                       size: 24,
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Text(
-                      'PromptTrack Pro',
-                      style: TextStyle(
+                      appState.hasJoinedWaitlist
+                          ? 'Founding Member Status'
+                          : 'PromptTrack Pro',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -424,43 +445,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Unlock cloud sync, unlimited AI analysis, and advanced data exports.',
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                Text(
+                  appState.hasJoinedWaitlist
+                      ? 'Welcome to the inner circle! You have secured a 3-Month Royalty Reward for our upcoming Pro launch.'
+                      : 'Unlock cloud sync, unlimited AI analysis, and advanced data exports.',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Pro features coming soon!'),
+                if (!appState.hasJoinedWaitlist)
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        showWaitlistInnerCircleModal(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: AppTheme.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppTheme.primary,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        elevation: 0,
                       ),
-                      elevation: 0,
+                      child: const Text(
+                        'Join the Founding Members',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
-                    child: const Text(
-                      'Upgrade for \$4.99/mo',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                  )
+                else
+                  const Text(
+                    'PRO STATUS: PENDING LAUNCH',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                      fontSize: 12,
                     ),
                   ),
-                ),
               ],
             ),
           ),
 
-          const SizedBox(height: 32),
 
-          // Account Settings Links
+
           Text(
             'Account & Data',
             style: TextStyle(
@@ -489,6 +518,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: 'Export Data',
             subtitle: 'Download all trackers as JSON',
             onTap: () {
+              appState.logHighIntentClick('export_json');
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text('Export functionality to be implemented'),
@@ -528,7 +558,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               );
               if (confirm == true) {
-                // Not cleanly implemented a full wipe, but let's just delete all trackers
                 for (var t in appState.trackers) {
                   await appState.deleteTracker(t.id);
                 }
@@ -542,12 +571,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             isDark: isDark,
           ),
 
-          const SizedBox(height: 64), // Scroll padding
+          const SizedBox(height: 64),
         ],
       ),
     );
   }
 
+  // FIXED: _buildActionItem is now correctly formed and isolated
   Widget _buildActionItem({
     required IconData icon,
     required String title,

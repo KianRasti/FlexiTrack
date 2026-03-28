@@ -6,6 +6,7 @@ import '../services/ai_service.dart';
 import '../utils/theme.dart';
 import 'settings_screen.dart';
 import 'schema_editor_screen.dart';
+import '../widgets/limit_reached_modal.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
   const CreateTrackerScreen({Key? key}) : super(key: key);
@@ -28,10 +29,16 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   }
 
   Future<void> _handleGenerate() async {
+    final appState = Provider.of<AppState>(context, listen: false);
+    if (appState.trackers.length >=
+        AppState.maxTrackers + appState.bonusTrackers) {
+      showTrackerLimitModal(context);
+      return;
+    }
+
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty) return;
 
-    final appState = Provider.of<AppState>(context, listen: false);
     final apiKey = appState.getActiveApiKey();
 
     if (apiKey.isEmpty) {
@@ -97,10 +104,17 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
   Future<void> _handleSave() async {
     if (_schema == null) return;
+
+    final appState = Provider.of<AppState>(context, listen: false);
+    if (appState.trackers.length >=
+        AppState.maxTrackers + appState.bonusTrackers) {
+      showTrackerLimitModal(context);
+      return;
+    }
+
     setState(() => _loading = true);
 
     try {
-      final appState = Provider.of<AppState>(context, listen: false);
       await appState.addTracker(
         name: _schema!['tracker_name'],
         description: _schema!['description'] ?? '',
@@ -115,9 +129,13 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
         ).showSnackBar(const SnackBar(content: Text('Tracker created!')));
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error saving tracker: \$e')));
+      if (e.toString().contains('MAX_TRACKERS_REACHED')) {
+        showTrackerLimitModal(context);
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error saving tracker: $e')));
+      }
     } finally {
       setState(() => _loading = false);
     }

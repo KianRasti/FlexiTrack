@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 class AppTheme {
   static const Color primary = Color(0xFF3B82F6); // blue-500
   static const Color primaryDark = Color(0xFF2563EB); // blue-600
+  static const Color success = Color(0xFF10B981); // emerald-500
+  static const Color error = Color(0xFFEF4444); // red-500
 
   static const Color backgroundLight = Color(0xFFF8FAFC); // slate-50
   static const Color backgroundDark = Color(0xFF0F172A); // slate-900
@@ -43,6 +45,9 @@ class AppTheme {
         unselectedItemColor: textMutedLight,
       ),
       cardColor: surfaceLight,
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+      ),
       textTheme: const TextTheme(
         bodyLarge: TextStyle(color: textLight),
         bodyMedium: TextStyle(color: textLight),
@@ -80,6 +85,9 @@ class AppTheme {
         unselectedItemColor: textMutedDark,
       ),
       cardColor: surfaceDark,
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+      ),
       textTheme: const TextTheme(
         bodyLarge: TextStyle(color: textDark),
         bodyMedium: TextStyle(color: textDark),
