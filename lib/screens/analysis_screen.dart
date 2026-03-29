@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../utils/theme.dart';
 import '../widgets/limit_reached_modal.dart';
 import '../widgets/analysis_history_modal.dart';
+import '../utils/constants.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -355,7 +356,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Based on your last ${_timeRangeLabels[_timeRange]}',
+                    'Targeted Insights: ${_timeRangeLabels[_timeRange]}',
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 12,
@@ -464,12 +465,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                                       : Colors.grey[100],
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Icon(
-                                  Icons.data_object,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
+                                child: Text(
+                                  analysisIcons[corr['var1_icon_key']] ?? '📊',
+                                  style: const TextStyle(fontSize: 16),
                                 ),
                               ),
                               Padding(
@@ -490,12 +488,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                                       : Colors.grey[100],
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Icon(
-                                  Icons.data_object,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
+                                child: Text(
+                                  analysisIcons[corr['var2_icon_key']] ?? '📊',
+                                  style: const TextStyle(fontSize: 16),
                                 ),
                               ),
                             ],
@@ -595,14 +590,18 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              (trend['metric'] as String).toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: isDark
-                                    ? Colors.grey[500]
-                                    : Colors.grey[400],
+                            Expanded(
+                              child: Text(
+                                (trend['metric'] as String).toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark
+                                      ? Colors.grey[500]
+                                      : Colors.grey[400],
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             Icon(icon, color: iconColor, size: 20),
@@ -623,7 +622,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                             fontSize: 10,
                             color: isDark ? Colors.grey[400] : Colors.grey[600],
                           ),
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],

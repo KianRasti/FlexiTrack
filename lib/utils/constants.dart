@@ -1,0 +1,20 @@
+const Map<String, String> analysisIcons = {
+  'fitness': '🏋️',
+  'health': '❤️',
+  'nutrition': '🥗',
+  'sleep': '😴',
+  'finance': '💰',
+  'productivity': '⏱️',
+  'mental_clarity': '🧠',
+  'stress': '📉',
+  'energy': '⚡',
+  'mood': '🎭',
+  'social': '💬',
+  'learning': '📚',
+  'work': '💼',
+  'hobby': '🎨',
+  'environment': '🌤️',
+  'habit': '🔄',
+  'goal': '🎯',
+  'default': '📊', // Fallback
+};

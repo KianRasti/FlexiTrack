@@ -83,7 +83,9 @@ Return the analysis strictly as a JSON object with the following schema:
   "correlations": [
     {
       "variable1": "Name of first variable (e.g., Sleep Quality)",
+      "var1_icon_key": "One of: [fitness, health, nutrition, sleep, finance, productivity, mental_clarity, stress, energy, mood, social, learning, work, hobby, environment, habit, goal, default]",
       "variable2": "Name of second variable (e.g., Energy Levels)",
+      "var2_icon_key": "One of: [fitness, health, nutrition, sleep, finance, productivity, mental_clarity, stress, energy, mood, social, learning, work, hobby, environment, habit, goal, default]",
       "strength": "Strong Positive | Moderate Positive | Weak Positive | Strong Negative | Moderate Negative | Weak Negative",
       "description": "A short explanation of the correlation."
     }
@@ -295,13 +297,17 @@ Only return valid JSON. Do not include markdown formatting.
           items: Schema.object(
             properties: {
               'variable1': Schema.string(),
+              'var1_icon_key': Schema.string(),
               'variable2': Schema.string(),
+              'var2_icon_key': Schema.string(),
               'strength': Schema.string(),
               'description': Schema.string(),
             },
             requiredProperties: [
               'variable1',
+              'var1_icon_key',
               'variable2',
+              'var2_icon_key',
               'strength',
               'description',
             ],
