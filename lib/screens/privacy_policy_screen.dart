@@ -20,6 +20,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     return PopScope(
       canPop: !isInitialSetup, // Prevent dismissing with back button ONLY during setup
       child: Scaffold(
@@ -82,7 +83,7 @@ These terms are governed by the laws of your jurisdiction. Any disputes will be 
                 color: Theme.of(context).cardColor,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
+                    color: Colors.black.withValues(alpha: 0.05),
                     offset: const Offset(0, -4),
                     blurRadius: 10,
                   ),
@@ -101,7 +102,7 @@ These terms are governed by the laws of your jurisdiction. Any disputes will be 
                   ElevatedButton(
                     onPressed: () => _accept(context),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primary,
+                      backgroundColor: colors.primary,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(

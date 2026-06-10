@@ -1,170 +1,98 @@
-import 'dart:convert';
-import 'dart:io' show Platform; // Added for dynamic platform detection
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-import 'package:supabase_flutter/supabase_flutter.dart'; // 1. Replaced http with Supabase
+import 'dart:io' show Platform;
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../providers/app_state.dart';
+import '../models/models.dart';
 import 'dart:developer' as developer;
 
+/// TelemetryService v2.0
+///
+/// - No longer uses legacy `kitech_id` (UUIDs from secure storage).
+/// - Exclusively uses `Supabase.instance.client.auth.currentUser?.id` as the user identifier.
+/// - Sends events to `pulse_telemetry` with the schema:
+///     { user_id, platform, app_version, event_type, event_payload (JSONB) }
+/// - Provides a generic `logEvent()` for discrete event tracking.
 class TelemetryService {
   static final TelemetryService _instance = TelemetryService._internal();
   factory TelemetryService() => _instance;
   TelemetryService._internal();
 
-  final _storage = const FlutterSecureStorage();
-  late String _kitechId;
-  bool _isInit = false;
+  static const String _appVersion = '2.0.0-beta.1';
 
-  String? get kitechId => _isInit ? _kitechId : null;
+  String? get _userId => Supabase.instance.client.auth.currentUser?.id;
 
-  Future<void> init() async {
-    if (_isInit) return;
-
-    String? id = await _storage.read(key: 'kitech_id');
-    if (id == null) {
-      id = const Uuid().v4();
-      await _storage.write(key: 'kitech_id', value: id);
-    }
-    _kitechId = id;
-    _isInit = true;
-    developer.log(
-      'Telemetry initialized with ID: $_kitechId',
-      name: 'Telemetry',
-    );
-  }
-
-  Future<void> triggerDailyPulse(AppState state) async {
-    if (!_isInit) await init();
-
-    final prefs = await SharedPreferences.getInstance();
-    final lastPulseRaw = prefs.getString('last_pulse_timestamp');
-
-    if (lastPulseRaw != null) {
-      final lastPulse = DateTime.parse(lastPulseRaw);
-      final now = DateTime.now();
-      if (now.difference(lastPulse).inHours < 24) {
-        developer.log(
-          'Pulse already sent within 24 hours. Skipping.',
-          name: 'Telemetry',
-        );
-        return;
-      }
+  /// Log a discrete user event to `pulse_telemetry`.
+  /// [eventType] is a short key like 'upgrade_tapped', 'analysis_generated', etc.
+  /// [payload] is an optional JSONB-compatible map with event-specific data.
+  Future<void> logEvent(String eventType, {Map<String, dynamic>? payload}) async {
+    final userId = _userId;
+    if (userId == null) {
+      developer.log('logEvent: no user session, skipping.', name: 'Telemetry');
+      return;
     }
 
-    try {
-      await _sendPulse(state);
-      await prefs.setString(
-        'last_pulse_timestamp',
-        DateTime.now().toIso8601String(),
-      );
-    } catch (e) {
-      developer.log('Failed to send pulse: $e', name: 'Telemetry', error: e);
-    }
-  }
-
-  // 2. Updated to push Waitlist leads directly to Supabase
-  Future<void> joinWaitlist(String email, String tier) async {
-    if (!_isInit) await init();
-
-    try {
-      await Supabase.instance.client.from('waitlist_leads').insert({
-        "email": email,
-        "kitech_id": _kitechId,
-        "tier_interest": tier,
-        // joined_at is handled automatically by Supabase DEFAULT now()
-      });
-      developer.log('Waitlist Lead Saved to Cloud', name: 'Telemetry');
-    } catch (e) {
-      developer.log('Waitlist Error: $e', name: 'Telemetry');
-    }
-  }
-
-  Future<void> _sendPulse(AppState state) async {
-    // Collect usage stats
-    int totalTrackers = state.trackers.length;
-    Map<String, int> trackersByCategory = {};
-    for (var tracker in state.trackers) {
-      final catId = tracker.categoryId ?? 'unknown';
-      trackersByCategory[catId] = (trackersByCategory[catId] ?? 0) + 1;
-    }
-
-    // 3. OPTIMIZATION: Concurrent Future Execution
-    // Previously: Awaited each DB call sequentially inside a loop (slow).
-    // Now: Fires all DB requests at once and waits for them to resolve together (fast).
-    final entriesFutures = state.trackers.map((t) => state.getEntriesForTracker(t.id));
-    final allEntriesLists = await Future.wait(entriesFutures);
-    final totalEntries = allEntriesLists.fold<int>(0, (sum, list) => sum + list.length);
-
-    // 4. Dynamic Platform Detection
-    final currentPlatform = Platform.operatingSystem;
-
-    final Map<String, dynamic> payload = {
-      "header": <String, dynamic>{
-        "kitech_id": _kitechId,
-        "timestamp": DateTime.now().toUtc().toIso8601String(),
-        "app_version": "1.0.0-beta.1",
-        "platform": currentPlatform, 
-        "region": "TR", 
-      },
-      "usage_stats": {
-        "total_active_trackers": totalTrackers,
-        "trackers_by_category": trackersByCategory,
-        "total_entries_logged": totalEntries,
-        "last_7_days_activity": [0, 0, 0, 0, 0, 0, 0], // Stub
-      },
-      "engagement_metrics": {
-        "analysis_page_views": 0, // Stubs for now
-        "pro_modal_impressions": 0,
-        "avg_session_duration_seconds": 0,
-        "feedback_submitted": false,
-      },
-      "revenue_intent": <String, dynamic>{
-        "tier_interest": state.userTier,
-        "waitlist_status": "none",
-        "pro_feature_clicks": [
-          if (state.customizeNotifClicked > 0) "customize_notif",
-          if (state.exportJsonClicked > 0) "export_json",
-        ],
-        "high_intent_clicks": {
-          "customize_notif_clicked": state.customizeNotifClicked,
-          "export_json_clicked": state.exportJsonClicked,
-        },
-      },
-      "notification_stats": {
-        "notifications_enabled": state.notificationsEnabled,
-        "failed_deliveries": state.failedDeliveries,
-        "mode_preference": state.userTier == 'free'
-            ? 'default'
-            : (state.userTier == 'advanced' ? 'custom' : 'ai-smart'),
-      },
-      "monetization_funnel": {
-        "limit_reached_events": {
-          "tracker_limit": state.trackerLimitReached,
-          "analysis_limit": state.analysisLimitReached,
-        },
-        "conversions": {
-          "ads_watched_for_bonus": state.adsWatchedForBonus,
-          "waitlist_signups": state.waitlistSignups,
-          "abandoned_at_limit": state.abandonedAtLimit,
-        },
-      },
-    };
-
-    // 5. Supabase Push Logic
     try {
       await Supabase.instance.client.from('pulse_telemetry').insert({
-        "kitech_id": _kitechId,
-        "platform": payload['header']['platform'],
-        "app_version": payload['header']['app_version'],
-        "usage_stats": payload['usage_stats'],
-        "engagement_metrics": payload['engagement_metrics'],
-        "revenue_intent": payload['revenue_intent'],
-        "monetization_funnel": payload['monetization_funnel'],
+        'user_id': userId,
+        'platform': Platform.operatingSystem,
+        'app_version': _appVersion,
+        'event_type': eventType,
+        'event_payload': payload ?? {},
       });
-      developer.log('Pulse Pushed to Supabase', name: 'Telemetry');
+      developer.log('Event logged: $eventType', name: 'Telemetry');
     } catch (e) {
-      developer.log('Pulse Push Failed: $e', name: 'Telemetry');
+      developer.log('logEvent failed [$eventType]: $e', name: 'Telemetry');
+    }
+  }
+
+  /// Sends a daily session pulse with aggregate usage stats.
+  /// Guards against duplicate sends within 24 hours via SharedPreferences.
+  Future<void> triggerDailyPulse(AppState state) async {
+    final userId = _userId;
+    if (userId == null) return;
+
+    try {
+      final totalTrackers = state.trackers.length;
+      final entriesFutures = state.trackers.map(
+        (t) => state.getEntries(t.id),
+      );
+      final allEntriesLists = await Future.wait(entriesFutures);
+      final totalEntries = allEntriesLists.fold<int>(
+        0,
+        (int sum, List<Entry> entries) => sum + entries.length,
+      );
+
+      await logEvent('daily_pulse', payload: {
+        'total_trackers': totalTrackers,
+        'total_entries': totalEntries,
+        'is_pro': state.isPro,
+        'user_tier': state.userTier,
+        'notifications_enabled': state.notificationsEnabled,
+        'bonus_trackers': state.bonusTrackers,
+        'ads_watched': state.adsWatchedForBonus,
+      });
+    } catch (e) {
+      developer.log('triggerDailyPulse failed: $e', name: 'Telemetry');
+    }
+  }
+
+  /// Saves a waitlist lead to `waitlist_leads` using `user_id` (not kitech_id).
+  Future<void> joinWaitlist(String email, String tier) async {
+    final userId = _userId;
+    try {
+      await Supabase.instance.client.from('waitlist_leads').upsert({
+        'email': email,
+        'user_id': userId,
+        'tier_interest': tier,
+      });
+      developer.log('Waitlist lead saved: $email', name: 'Telemetry');
+
+      // Also log as a telemetry event
+      await logEvent('waitlist_joined', payload: {
+        'email': email,
+        'tier': tier,
+      });
+    } catch (e) {
+      developer.log('joinWaitlist error: $e', name: 'Telemetry');
     }
   }
 }

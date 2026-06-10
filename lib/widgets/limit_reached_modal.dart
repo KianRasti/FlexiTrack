@@ -29,6 +29,7 @@ class LimitReachedModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
@@ -39,7 +40,7 @@ class LimitReachedModal extends StatelessWidget {
         top: 32,
       ),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.surfaceDark : Colors.white,
+        color: isDark ? colors.surfaceContainerLowest : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -64,7 +65,7 @@ class LimitReachedModal extends StatelessWidget {
           ElevatedButton(
             onPressed: onPrimary,
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
+              backgroundColor: colors.primary,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
               shape: RoundedRectangleBorder(
@@ -126,6 +127,7 @@ class LimitReachedModal extends StatelessWidget {
 // Helper functions to show the specific modals
 
 void showWaitlistInnerCircleModal(BuildContext context) {
+  final colors = Theme.of(context).extension<AppThemeColors>()!;
   // We reuse the existing modal from profile_screen but with updated copy.
   // We should actually move that entire modal logic here or abstract the email collection
   // For now, let's create a generic email collection bottom sheet
@@ -149,6 +151,7 @@ class __EmailWaitlistBottomSheetState extends State<_EmailWaitlistBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
@@ -159,7 +162,7 @@ class __EmailWaitlistBottomSheetState extends State<_EmailWaitlistBottomSheet> {
         top: 24,
       ),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.surfaceDark : Colors.white,
+        color: isDark ? colors.surfaceContainerLowest : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -247,7 +250,7 @@ class __EmailWaitlistBottomSheetState extends State<_EmailWaitlistBottomSheet> {
                       }
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
+                backgroundColor: colors.primary,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
@@ -286,11 +289,11 @@ void showTrackerLimitModal(BuildContext context) {
     context: context,
     backgroundColor: Colors.transparent,
     builder: (ctx) => LimitReachedModal(
-      headline: 'Your Life, Expanded.',
+      headline: 'Tracking Limit Reached',
       body:
-          "You've reached the limit of active trackers. To organize more areas of your life, you can upgrade to a KITECH Tier or get a one-time bonus.",
-      primaryButtonText: 'Unlock Unlimited Trackers (Join Waitlist)',
-      secondaryButtonText: 'Watch a Quick Video to add +1 Tracker',
+          "You've reached the free limit of 3 active trackers. Upgrade to Pro for unlimited trackers and cloud sync.",
+      primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
+      secondaryButtonText: 'Watch Ad for +1 Slot',
       tertiaryButtonText: 'Manage existing trackers',
       onPrimary: () {
         Navigator.pop(ctx);
@@ -345,11 +348,11 @@ void showAnalysisLimitModal(BuildContext context) {
     context: context,
     backgroundColor: Colors.transparent,
     builder: (ctx) => LimitReachedModal(
-      headline: 'The AI is Cooling Down.',
+      headline: 'Monthly Analysis Limit',
       body:
-          "Deep insights take power. Free users get 1 deep analysis every 3 days. Watch an ad to bypass the cooldown, or upgrade for unlimited access.",
-      primaryButtonText: 'Get Unlimited AI Analysis (Join Waitlist)',
-      secondaryButtonText: 'Watch a Video to Run 1 Analysis Now',
+          "You've used your 4 free monthly analyses. Watch an ad to unlock one more, or upgrade to Pro for unlimited insights.",
+      primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
+      secondaryButtonText: 'Watch Ad for 1 Analysis',
       tertiaryButtonText: 'Back to Logs',
       onPrimary: () {
         Navigator.pop(ctx);
@@ -393,3 +396,45 @@ void showAnalysisLimitModal(BuildContext context) {
     ),
   );
 }
+
+void showRoutineLimitModal(BuildContext context, VoidCallback onAdSuccess) {
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => LimitReachedModal(
+      headline: 'Schedule Limit Reached',
+      body:
+          "You get 2 free routine generations per tracker. Watch an ad to unlock one more generation for this tracker.",
+      primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
+      secondaryButtonText: 'Watch Ad to Unlock',
+      tertiaryButtonText: 'Cancel',
+      onPrimary: () {
+        Navigator.pop(ctx);
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (c) => const SubscriptionPage(featureName: 'Unlimited Routines'),
+          ),
+        );
+      },
+      onSecondary: () async {
+        AdService.instance.showRewardedAd(
+          onRewardEarned: () {
+            Navigator.pop(ctx);
+            onAdSuccess();
+          },
+          onFailed: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('No ads available right now.'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          },
+        );
+      },
+      onTertiary: () => Navigator.pop(ctx),
+    ),
+  );
+}
+

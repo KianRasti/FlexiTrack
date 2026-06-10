@@ -56,6 +56,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
     );
 
     if (mounted) {
+      final colors = Theme.of(context).extension<AppThemeColors>()!;
       setState(() => _isSubmitting = false);
       if (success) {
         final oldCount = appState.feedbackCount;
@@ -65,11 +66,11 @@ class _FeedbackModalState extends State<FeedbackModal> {
         Navigator.pop(context);
 
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+          SnackBar(
+            content: const Text(
               'Feedback received! Kian and the KITECH team are on it. 🚀',
             ),
-            backgroundColor: AppTheme.success,
+            backgroundColor: colors.secondary,
           ),
         );
 
@@ -78,9 +79,9 @@ class _FeedbackModalState extends State<FeedbackModal> {
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to send feedback. Please try again.'),
-            backgroundColor: AppTheme.error,
+          SnackBar(
+            content: const Text('Failed to send feedback. Please try again.'),
+            backgroundColor: colors.error,
           ),
         );
       }
@@ -88,6 +89,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
   }
 
   void _showRoyaltySuccessModal() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -97,7 +99,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'You\'ve completed the Beta Program. We’ve flagged your KITECH ID for your reward. Thank you for being a founder!',
+              'You\'ve unlocked 1 Month of Pro! We’ve flagged your KITECH ID for your reward. Thank you for being a founder!',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
@@ -119,7 +121,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
+              backgroundColor: colors.primary,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -136,6 +138,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -173,7 +176,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Your feedback directly shapes the future of FlexiTrack. Submit 3 suggestions or bug reports to unlock the "Founding Member" Royalty Reward (3 months of Advanced for free).',
+              'Your feedback directly shapes the future of FlexiTrack. Submit 3 suggestions or bug reports to unlock your reward: 1 Month of Pro!',
               style: TextStyle(height: 1.4, color: Colors.grey),
               textAlign: TextAlign.center,
             ),
@@ -192,7 +195,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
                               ? Icons.circle
                               : Icons.circle_outlined,
                           size: 14,
-                          color: AppTheme.primary,
+                          color: colors.primary,
                         ),
                       ),
                   ],
@@ -203,7 +206,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.primary.withOpacity(0.8),
+                    color: colors.primary.withValues(alpha: 0.8),
                   ),
                 ),
               ],
@@ -225,8 +228,8 @@ class _FeedbackModalState extends State<FeedbackModal> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
                       color: isDark
-                          ? Colors.white.withOpacity(0.05)
-                          : Colors.black.withOpacity(0.05),
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : Colors.black.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: DropdownButtonHideUnderline(
@@ -265,8 +268,8 @@ class _FeedbackModalState extends State<FeedbackModal> {
                       ),
                       filled: true,
                       fillColor: isDark
-                          ? Colors.white.withOpacity(0.05)
-                          : Colors.black.withOpacity(0.05),
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : Colors.black.withValues(alpha: 0.05),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide.none,
@@ -292,7 +295,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
                   ? null
                   : _handleSubmit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
+                backgroundColor: colors.primary,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),

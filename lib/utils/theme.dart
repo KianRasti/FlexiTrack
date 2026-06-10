@@ -1,100 +1,292 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+class LightTheme {
+  static const Color primary = Color(0xFF0050D4);
+  static const Color secondary = Color(0xFF702AE1);
+  static const Color tertiary = Color(0xFF815100);
+  static const Color error = Color(0xFFB31B25);
+  static const Color background = Color(0xFFF5F7F9);
+  static const Color surfaceContainerLow = Color(0xFFEEF1F3);
+  static const Color surfaceContainerLowest = Color(0xFFFFFFFF);
+  static const Color onSurface = Color(0xFF2C2F31);
+  static const Color onSurfaceVariant = Color(0xFF595C5E);
+  static const Color onPrimary = Colors.white;
+
+  static List<BoxShadow> get ambientShadow => const [
+        BoxShadow(
+          color: Color.fromRGBO(0, 80, 212, 0.08),
+          blurRadius: 32,
+          offset: Offset(0, 12),
+        ),
+      ];
+}
+
+class DarkTheme {
+  static const Color primary = Color(0xFF2563EB);
+  static const Color secondary = Color(0xFF702AE1);
+  static const Color tertiary = Color(0xFF815100);
+  static const Color error = Color(0xFFB31B25);
+  static const Color background = Color(0xFF0F172A);
+  static const Color surfaceContainerLow = Color(0xFF1E293B);
+  static const Color surfaceContainerLowest = Color(0xFF1E293B);
+  static const Color onSurface = Color(0xFFF8FAFC);
+  static const Color onSurfaceVariant = Color(0xFF94A3B8);
+  static const Color onPrimary = Colors.white;
+
+  static List<BoxShadow> get ambientShadow => [];
+}
+
+class AppThemeColors extends ThemeExtension<AppThemeColors> {
+  final Color primary;
+  final Color secondary;
+  final Color tertiary;
+  final Color error;
+  final Color background;
+  final Color surfaceContainerLow;
+  final Color surfaceContainerLowest;
+  final Color onSurface;
+  final Color onSurfaceVariant;
+  final Color onPrimary;
+  final List<BoxShadow> ambientShadow;
+
+  const AppThemeColors({
+    required this.primary,
+    required this.secondary,
+    required this.tertiary,
+    required this.error,
+    required this.background,
+    required this.surfaceContainerLow,
+    required this.surfaceContainerLowest,
+    required this.onSurface,
+    required this.onSurfaceVariant,
+    required this.onPrimary,
+    required this.ambientShadow,
+  });
+
+  @override
+  AppThemeColors copyWith({
+    Color? primary,
+    Color? secondary,
+    Color? tertiary,
+    Color? error,
+    Color? background,
+    Color? surfaceContainerLow,
+    Color? surfaceContainerLowest,
+    Color? onSurface,
+    Color? onSurfaceVariant,
+    Color? onPrimary,
+    List<BoxShadow>? ambientShadow,
+  }) {
+    return AppThemeColors(
+      primary: primary ?? this.primary,
+      secondary: secondary ?? this.secondary,
+      tertiary: tertiary ?? this.tertiary,
+      error: error ?? this.error,
+      background: background ?? this.background,
+      surfaceContainerLow: surfaceContainerLow ?? this.surfaceContainerLow,
+      surfaceContainerLowest: surfaceContainerLowest ?? this.surfaceContainerLowest,
+      onSurface: onSurface ?? this.onSurface,
+      onSurfaceVariant: onSurfaceVariant ?? this.onSurfaceVariant,
+      onPrimary: onPrimary ?? this.onPrimary,
+      ambientShadow: ambientShadow ?? this.ambientShadow,
+    );
+  }
+
+  @override
+  AppThemeColors lerp(ThemeExtension<AppThemeColors>? other, double t) {
+    if (other is! AppThemeColors) {
+      return this;
+    }
+    return AppThemeColors(
+      primary: Color.lerp(primary, other.primary, t)!,
+      secondary: Color.lerp(secondary, other.secondary, t)!,
+      tertiary: Color.lerp(tertiary, other.tertiary, t)!,
+      error: Color.lerp(error, other.error, t)!,
+      background: Color.lerp(background, other.background, t)!,
+      surfaceContainerLow: Color.lerp(surfaceContainerLow, other.surfaceContainerLow, t)!,
+      surfaceContainerLowest: Color.lerp(surfaceContainerLowest, other.surfaceContainerLowest, t)!,
+      onSurface: Color.lerp(onSurface, other.onSurface, t)!,
+      onSurfaceVariant: Color.lerp(onSurfaceVariant, other.onSurfaceVariant, t)!,
+      onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
+      ambientShadow: t < 0.5 ? ambientShadow : other.ambientShadow,
+    );
+  }
+}
 
 class AppTheme {
-  static const Color primary = Color(0xFF3B82F6); // blue-500
-  static const Color primaryDark = Color(0xFF2563EB); // blue-600
-  static const Color success = Color(0xFF10B981); // emerald-500
-  static const Color error = Color(0xFFEF4444); // red-500
+  static final AppThemeColors _lightColors = AppThemeColors(
+    primary: LightTheme.primary,
+    secondary: LightTheme.secondary,
+    tertiary: LightTheme.tertiary,
+    error: LightTheme.error,
+    background: LightTheme.background,
+    surfaceContainerLow: LightTheme.surfaceContainerLow,
+    surfaceContainerLowest: LightTheme.surfaceContainerLowest,
+    onSurface: LightTheme.onSurface,
+    onSurfaceVariant: LightTheme.onSurfaceVariant,
+    onPrimary: LightTheme.onPrimary,
+    ambientShadow: LightTheme.ambientShadow,
+  );
 
-  static const Color backgroundLight = Color(0xFFF8FAFC); // slate-50
-  static const Color backgroundDark = Color(0xFF0F172A); // slate-900
+  static final AppThemeColors _darkColors = AppThemeColors(
+    primary: DarkTheme.primary,
+    secondary: DarkTheme.secondary,
+    tertiary: DarkTheme.tertiary,
+    error: DarkTheme.error,
+    background: DarkTheme.background,
+    surfaceContainerLow: DarkTheme.surfaceContainerLow,
+    surfaceContainerLowest: DarkTheme.surfaceContainerLowest,
+    onSurface: DarkTheme.onSurface,
+    onSurfaceVariant: DarkTheme.onSurfaceVariant,
+    onPrimary: DarkTheme.onPrimary,
+    ambientShadow: DarkTheme.ambientShadow,
+  );
 
-  static const Color surfaceLight = Colors.white;
-  static const Color surfaceDark = Color(0xFF1E293B); // slate-800
+  static TextTheme _buildManropeTextTheme(TextTheme base, Color color) {
+    return GoogleFonts.manropeTextTheme(base)
+        .apply(
+          bodyColor: color,
+          displayColor: color,
+        )
+        .copyWith(
+          displayLarge: base.displayLarge?.copyWith(inherit: true, color: color),
+          displayMedium: base.displayMedium?.copyWith(inherit: true, color: color),
+          displaySmall: base.displaySmall?.copyWith(inherit: true, color: color),
+          headlineLarge: base.headlineLarge?.copyWith(inherit: true, color: color),
+          headlineMedium: base.headlineMedium?.copyWith(inherit: true, color: color),
+          headlineSmall: base.headlineSmall?.copyWith(inherit: true, color: color),
+          titleLarge: base.titleLarge?.copyWith(inherit: true, color: color),
+          titleMedium: base.titleMedium?.copyWith(inherit: true, color: color),
+          titleSmall: base.titleSmall?.copyWith(inherit: true, color: color),
+          bodyLarge: base.bodyLarge?.copyWith(inherit: true, color: color),
+          bodyMedium: base.bodyMedium?.copyWith(inherit: true, color: color),
+          bodySmall: base.bodySmall?.copyWith(inherit: true, color: color),
+          labelLarge: base.labelLarge?.copyWith(inherit: true, color: color),
+          labelMedium: base.labelMedium?.copyWith(inherit: true, color: color),
+          labelSmall: base.labelSmall?.copyWith(inherit: true, color: color),
+        );
+  }
 
-  static const Color textLight = Color(0xFF0F172A); // slate-900
-  static const Color textDark = Color(0xFFF8FAFC); // slate-50
+  static ThemeData getTheme(bool isDark) {
+    final colors = isDark ? _darkColors : _lightColors;
+    final brightness = isDark ? Brightness.dark : Brightness.light;
+    final baseTextTheme =
+        isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme;
 
-  static const Color textMutedLight = Color(0xFF64748B); // slate-500
-  static const Color textMutedDark = Color(0xFF94A3B8); // slate-400
-
-  static ThemeData get lightTheme {
     return ThemeData(
-      brightness: Brightness.light,
-      primaryColor: primary,
-      scaffoldBackgroundColor: backgroundLight,
-      colorScheme: const ColorScheme.light(
-        primary: primary,
-        secondary: primaryDark,
-        surface: surfaceLight,
-        background: backgroundLight,
+      brightness: brightness,
+      primaryColor: colors.primary,
+      scaffoldBackgroundColor: colors.background,
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: colors.primary,
+        onPrimary: colors.onPrimary,
+        secondary: colors.secondary,
+        onSecondary: colors.onPrimary,
+        error: colors.error,
+        onError: colors.onPrimary,
+        surface: colors.surfaceContainerLowest,
+        onSurface: colors.onSurface,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: backgroundLight,
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.background,
         elevation: 0,
-        iconTheme: IconThemeData(color: textLight),
+        iconTheme: IconThemeData(color: colors.onSurface),
         titleTextStyle: TextStyle(
-          color: textLight,
+          color: colors.onSurface,
           fontSize: 20,
           fontWeight: FontWeight.bold,
+          fontFamily: 'Manrope',
+          inherit: true,
         ),
       ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: surfaceLight,
-        selectedItemColor: primary,
-        unselectedItemColor: textMutedLight,
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: colors.surfaceContainerLowest,
+        selectedItemColor: colors.primary,
+        unselectedItemColor: colors.onSurfaceVariant,
+        elevation: 0,
       ),
-      cardColor: surfaceLight,
-      snackBarTheme: const SnackBarThemeData(
+      cardColor: colors.surfaceContainerLowest,
+      cardTheme: CardThemeData(
+        color: colors.surfaceContainerLowest,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+          textStyle: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: colors.primary,
+          textStyle: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: colors.primary,
+          side: const BorderSide(
+            color: Colors.transparent,
+          ),
+          backgroundColor: colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: colors.surfaceContainerLow,
+        labelStyle: TextStyle(color: colors.onSurfaceVariant),
+        selectedColor: colors.primary,
+        secondaryLabelStyle: TextStyle(color: colors.onPrimary),
+        shape: const StadiumBorder(side: BorderSide(color: Colors.transparent)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceContainerLow,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: colors.primary.withValues(alpha: 0.3),
+            width: 1,
+          ),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? const Color(0xFFE0E0E0) : colors.onSurface,
+        contentTextStyle: TextStyle(
+          color: isDark ? Colors.black : colors.surfaceContainerLowest, 
+          fontWeight: FontWeight.bold
+        ),
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      textTheme: const TextTheme(
-        bodyLarge: TextStyle(color: textLight),
-        bodyMedium: TextStyle(color: textLight),
-        bodySmall: TextStyle(color: textMutedLight),
-      ),
+      textTheme: _buildManropeTextTheme(baseTextTheme, colors.onSurface),
       useMaterial3: true,
-      fontFamily: 'Roboto', // Default flutter sans-serif, standard looking
+      extensions: [colors],
     );
   }
 
-  static ThemeData get darkTheme {
-    return ThemeData(
-      brightness: Brightness.dark,
-      primaryColor: primary,
-      scaffoldBackgroundColor: backgroundDark,
-      colorScheme: const ColorScheme.dark(
-        primary: primary,
-        secondary: primaryDark,
-        surface: surfaceDark,
-        background: backgroundDark,
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: backgroundDark,
-        elevation: 0,
-        iconTheme: IconThemeData(color: textDark),
-        titleTextStyle: TextStyle(
-          color: textDark,
-          fontSize: 20,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: surfaceDark,
-        selectedItemColor: primary,
-        unselectedItemColor: textMutedDark,
-      ),
-      cardColor: surfaceDark,
-      snackBarTheme: const SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-      ),
-      textTheme: const TextTheme(
-        bodyLarge: TextStyle(color: textDark),
-        bodyMedium: TextStyle(color: textDark),
-        bodySmall: TextStyle(color: textMutedDark),
-      ),
-      useMaterial3: true,
-      fontFamily: 'Roboto',
-    );
-  }
+  static ThemeData get lightTheme => getTheme(false);
+  static ThemeData get darkTheme => getTheme(true);
 }

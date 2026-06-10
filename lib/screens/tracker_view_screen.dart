@@ -1,12 +1,13 @@
-import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../providers/app_state.dart';
 import '../services/database_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
-import 'schema_editor_screen.dart';
 import 'notification_builder_screen.dart';
 import 'log_history_screen.dart';
 
@@ -25,7 +26,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   bool _loading = true;
   bool _submitting = false;
   final Map<String, dynamic> _formData = {};
-  Map<String, dynamic> _schemaMap = {};
+  DateTime _entryDate = DateTime.now(); // Custom entry date
 
   // For charts
   bool _showChart = true;
@@ -42,26 +43,11 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
   Future<void> _fetchData() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    final entries = appState.recentEntries;
-
-    final allEntries = await appState.getEntriesForTracker(_tracker.id);
+    final allEntries = await appState.getEntries(_tracker.id);
 
     setState(() {
       _entries = (allEntries as List).cast<Entry>();
       _loading = false;
-
-      try {
-        _schemaMap = jsonDecode(_tracker.schema);
-      } catch (e) {
-        try {
-          // If the AI returned an invalid json string with single quotes (e.g "{'tracker_name': ...}")
-          String sanitized = _tracker.schema.replaceAll("'", '"');
-          _schemaMap = jsonDecode(sanitized);
-        } catch (e2) {
-          _schemaMap = {};
-          print("Schema decode error: $e2");
-        }
-      }
 
       // Load Chart Preferences
       appState.getChartType(_tracker.id).then((value) {
@@ -71,17 +57,116 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         if (mounted) setState(() => _chartGrouping = value);
       });
 
-      if (_schemaMap.containsKey('data_points')) {
-        final dataPoints = _schemaMap['data_points'] as List;
-        final numericFields = dataPoints
-            .where((dp) => dp['data_type'] == 'number')
-            .toList();
+      final numericFields = _tracker.fields
+          .where((f) => f.type == TrackerFieldType.number)
+          .toList();
 
-        if (_selectedChartFields.isEmpty && numericFields.isNotEmpty) {
-          _selectedChartFields = [numericFields.first['id']];
-        }
+      if (_selectedChartFields.isEmpty && numericFields.isNotEmpty) {
+        _selectedChartFields = [numericFields.first.id];
       }
     });
+  }
+
+  String _formatEntryDate(DateTime date) {
+    final now = DateTime.now();
+    final isToday =
+        date.year == now.year && date.month == now.month && date.day == now.day;
+    if (isToday) return 'Today';
+    final months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  void _showDatePicker(
+    BuildContext context,
+    AppThemeColors colors,
+    bool isDark,
+  ) {
+    DateTime tempDate = _entryDate;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        height: 440,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          children: [
+            // Handle bar
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.grey[700] : Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Entry Date & Time',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _entryDate = tempDate);
+                      Navigator.pop(ctx);
+                    },
+                    child: Text(
+                      'Done',
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(
+              height: 1,
+              color: isDark ? Colors.grey[800] : Colors.grey[200],
+            ),
+            Expanded(
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.dateAndTime,
+                initialDateTime: _entryDate,
+                maximumDate: DateTime.now().add(const Duration(minutes: 1)),
+                use24hFormat: true,
+                onDateTimeChanged: (date) => tempDate = date,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _handleInputChange(String fieldId, dynamic value) {
@@ -94,14 +179,40 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     setState(() => _submitting = true);
     try {
       final appState = Provider.of<AppState>(context, listen: false);
-      await DatabaseService.instance.addEntry(
+
+      // 1. Process Advanced Fields (Photo Uploads & Duration)
+      final Map<String, dynamic> processedData = Map.from(_formData);
+
+      for (var field in _tracker.fields) {
+        final val = processedData[field.id];
+        if (val == null) continue;
+
+        if (field.type == TrackerFieldType.photo &&
+            !val.toString().startsWith('http')) {
+          // It's a local path from image_picker, upload it!
+          final localPath = val.toString();
+          final fileName =
+              'entry_${DateTime.now().millisecondsSinceEpoch}_${field.id}.jpg';
+
+          final publicUrl = await DatabaseService.instance.uploadImage(
+            localPath,
+            fileName,
+          );
+          if (publicUrl != null) {
+            processedData[field.id] = publicUrl;
+          }
+        }
+      }
+
+      await appState.logDailyEntry(
         _tracker.id,
-        jsonEncode(_formData),
+        processedData,
+        entryDate: _entryDate,
       );
 
       _formData.clear();
+      setState(() => _entryDate = DateTime.now()); // Reset date after save
       await _fetchData();
-      await appState.fetchData(); // Update global state
 
       // Scheduled notifications via NotificationService.syncTrackerNotifications
       // handle reminders automatically — no manual trigger needed on entry save.
@@ -121,14 +232,14 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   }
 
   Future<void> _toggleNotifications() async {
-    final updated = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => NotificationBuilderScreen(tracker: _tracker),
       ),
     );
 
-    if (updated == true && mounted) {
+    if (mounted) {
       final appState = Provider.of<AppState>(context, listen: false);
       final refreshedTracker = await DatabaseService.instance.getTracker(
         _tracker.id,
@@ -151,23 +262,17 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
     // Find if the schema has a dedicated date or datetime field
     String? dateFieldId;
-    if (_schemaMap.containsKey('data_points')) {
-      final dataPoints = _schemaMap['data_points'] as List;
-      for (var dp in dataPoints) {
-        if (dp['data_type'] == 'date' || dp['data_type'] == 'datetime') {
-          dateFieldId = dp['id'];
-          break;
-        }
+    for (var f in _tracker.fields) {
+      if (f.type == TrackerFieldType.text &&
+          (f.label.toLowerCase().contains('date') ||
+              f.label.toLowerCase().contains('time'))) {
+        dateFieldId = f.id;
+        break;
       }
     }
 
     for (var entry in revEntries) {
-      final Map<String, dynamic> data;
-      try {
-        data = jsonDecode(entry.data);
-      } catch (e) {
-        continue;
-      }
+      final data = entry.values;
 
       DateTime date = entry.createdAt;
       // If the user mapped a custom date field, attempt parsing it
@@ -210,182 +315,488 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   }
 
   Color _getChartColor(int index) {
-    const colors = [
-      AppTheme.primary,
+    final chartColors = [
+      const Color(0xFF6750A4),
       Colors.orange,
       Colors.green,
       Colors.purple,
       Colors.redAccent,
       Colors.teal,
     ];
-    return colors[index % colors.length];
+    return chartColors[index % chartColors.length];
   }
   // --- End Chart Calculation Logic ---
 
-  Widget _buildInput(Map<String, dynamic> dp) {
+  Widget _buildInput(TrackerField field) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final value = _formData[dp['id']];
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final value = _formData[field.id];
 
     IconData icon = Icons.data_object;
-    if (dp['data_type'] == 'number') icon = Icons.tag;
-    if (dp['data_type'] == 'text') icon = Icons.notes;
-    if (dp['data_type'] == 'timestamp' || dp['data_type'] == 'datetime')
+    if (field.type == TrackerFieldType.number) icon = Icons.tag;
+    if (field.type == TrackerFieldType.text) icon = Icons.notes;
+    if (field.label.toLowerCase().contains('date') ||
+        field.label.toLowerCase().contains('time'))
       icon = Icons.schedule;
-    if ((dp['label']?.toString() ?? '').toLowerCase().contains('weight'))
+    if (field.label.toLowerCase().contains('weight'))
       icon = Icons.monitor_weight;
-    if ((dp['label']?.toString() ?? '').toLowerCase().contains('calorie'))
-      icon = Icons.restaurant;
+    if (field.label.toLowerCase().contains('calorie')) icon = Icons.restaurant;
 
     final label =
-        '${dp["label"]?.toString() ?? "Unknown"} ${dp["unit"] != null ? "(${dp["unit"]})" : ""}';
+        '${field.label} ${field.unit != null ? "(${field.unit})" : ""}';
 
-    if (dp['data_type'] == 'number') {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    switch (field.type) {
+      case TrackerFieldType.boolean:
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: SwitchListTile(
+            title: Text(
+              field.label,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: field.unit != null ? Text(field.unit!) : null,
+            value: value ?? false,
+            onChanged: (val) => _handleInputChange(field.id, val),
+            activeColor: colors.primary,
+          ),
+        );
+
+      case TrackerFieldType.number:
+      case TrackerFieldType.slider:
+        if (field.type == TrackerFieldType.slider) {
+          final double minVal = field.minValue ?? 0;
+          final double maxVal = field.maxValue ?? 10;
+          final double step = field.step ?? 1;
+          final divisions = step > 0
+              ? ((maxVal - minVal) / step).round()
+              : null;
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      (value ?? minVal).toString(),
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
+                Slider(
+                  value: (value ?? minVal).toDouble().clamp(minVal, maxVal),
+                  min: minVal,
+                  max: maxVal,
+                  divisions: divisions,
+                  label: (value ?? minVal).toString(),
+                  onChanged: (val) => _handleInputChange(field.id, val),
+                  activeColor: colors.primary,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            TextFormField(
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              initialValue: value?.toString() ?? '',
-              onChanged: (val) => _handleInputChange(
-                dp['id']?.toString() ?? '',
-                double.tryParse(val) ?? 0,
-              ),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: isDark
-                    ? AppTheme.surfaceDark
-                    : AppTheme.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                  ),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 20,
-                ),
-                hintText: '0',
-                suffixText: dp['unit'],
-              ),
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (dp['data_type'] == 'select' || dp['options'] != null) {
-      final options = (dp['options'] as List).cast<String>();
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: isDark ? Colors.grey[400] : Colors.grey[600],
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: value,
-              items: options
-                  .map((opt) => DropdownMenuItem(value: opt, child: Text(opt)))
-                  .toList(),
-              onChanged: (val) =>
-                  _handleInputChange(dp['id']?.toString() ?? '', val),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: isDark
-                    ? AppTheme.surfaceDark
-                    : AppTheme.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                  ),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 20,
-                ),
-              ),
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final isDateType =
-        dp['data_type'] == 'datetime' ||
-        dp['data_type'] == 'date' ||
-        dp['data_type'] == 'timestamp';
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
+              const SizedBox(height: 8),
+              TextFormField(
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                initialValue: value?.toString() ?? '',
+                onChanged: (val) =>
+                    _handleInputChange(field.id, double.tryParse(val) ?? 0),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: colors.surfaceContainerLowest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(
+                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 20,
+                  ),
+                  hintText: '0',
+                  suffixText: field.unit,
+                ),
+                style: const TextStyle(
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          isDateType
-              ? TextFormField(
+        );
+
+      case TrackerFieldType.list:
+        final options = field.options ?? [];
+        final List<String> selected = List<String>.from(value ?? []);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Wrap(
+                spacing: 8,
+                children: options.map((opt) {
+                  final isSel = selected.contains(opt);
+                  return FilterChip(
+                    label: Text(opt),
+                    selected: isSel,
+                    onSelected: (val) {
+                      if (val) {
+                        selected.add(opt);
+                      } else {
+                        selected.remove(opt);
+                      }
+                      _handleInputChange(field.id, selected);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        );
+
+      case TrackerFieldType.duration:
+        final int totalSeconds = value is int
+            ? value
+            : (value is double ? value.toInt() : 0);
+        final durHours = totalSeconds ~/ 3600;
+        final durMinutes = (totalSeconds % 3600) ~/ 60;
+        final durSeconds = totalSeconds % 60;
+        final timeStr = totalSeconds == 0
+            ? 'Tap to set duration'
+            : '${durHours.toString().padLeft(2, '0')}h '
+                  '${durMinutes.toString().padLeft(2, '0')}m '
+                  '${durSeconds.toString().padLeft(2, '0')}s';
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  Duration pickerDuration = Duration(seconds: totalSeconds);
+                  showModalBottomSheet(
+                    context: context,
+                    backgroundColor: Colors.transparent,
+                    builder: (ctx) {
+                      final isDarkSheet =
+                          Theme.of(ctx).brightness == Brightness.dark;
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isDarkSheet
+                              ? const Color(0xFF1C1C1E)
+                              : Colors.white,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(20),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 12),
+                            Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: Colors.grey[500],
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  Text(
+                                    field.label,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () {
+                                      _handleInputChange(
+                                        field.id,
+                                        pickerDuration.inSeconds,
+                                      );
+                                      Navigator.pop(ctx);
+                                    },
+                                    child: const Text(
+                                      'Done',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              height: 200,
+                              child: CupertinoTimerPicker(
+                                mode: CupertinoTimerPickerMode.hms,
+                                initialTimerDuration: Duration(
+                                  seconds: totalSeconds,
+                                ),
+                                onTimerDurationChanged: (Duration d) {
+                                  pickerDuration = d;
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 18,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.timer_outlined, color: colors.primary),
+                      const SizedBox(width: 12),
+                      Text(
+                        timeStr,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: totalSeconds == 0
+                              ? (isDark ? Colors.grey[500] : Colors.grey[400])
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case TrackerFieldType.photo:
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (value != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: value.toString().startsWith('http')
+                      ? Image.network(
+                          value.toString(),
+                          height: 200,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                                height: 200,
+                                color: Colors.grey[300],
+                                child: const Icon(Icons.broken_image),
+                              ),
+                        )
+                      : Image.file(
+                          File(value.toString()),
+                          height: 200,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final picker = ImagePicker();
+                  final image = await picker.pickImage(
+                    source: ImageSource.camera,
+                  );
+                  if (image != null) {
+                    _handleInputChange(field.id, image.path);
+                  }
+                },
+                icon: const Icon(Icons.camera_alt),
+                label: Text(value == null ? 'Take Photo' : 'Retake Photo'),
+              ),
+            ],
+          ),
+        );
+
+      case TrackerFieldType.location:
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (value != null && value.toString().isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.location_on, color: colors.primary, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          value.toString(),
+                          style: TextStyle(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final controller = TextEditingController(
+                    text: value?.toString() ?? '',
+                  );
+                  final result = await showDialog<String>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Enter Location'),
+                      content: TextField(
+                        controller: controller,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Ataşehir, Istanbul',
+                          prefixIcon: Icon(Icons.location_on),
+                        ),
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Cancel'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () =>
+                              Navigator.pop(ctx, controller.text.trim()),
+                          child: const Text('Confirm'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (result != null && result.isNotEmpty) {
+                    _handleInputChange(field.id, result);
+                  }
+                },
+                icon: const Icon(Icons.pin_drop_outlined),
+                label: Text(
+                  value == null || value.toString().isEmpty
+                      ? '📍 Pick Location'
+                      : 'Change Location',
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case TrackerFieldType.text:
+        // Attempt to detect if this text field should be a date picker based on label
+        final isDate = field.label.toLowerCase().contains('date');
+        final isTime = field.label.toLowerCase().contains('time');
+
+        if (isDate || isTime) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 18,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
                   controller: TextEditingController(
                     text: value?.toString() ?? '',
                   ),
@@ -398,10 +809,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                       lastDate: DateTime(2100),
                     );
                     if (date != null && mounted) {
-                      if (dp['data_type'] == 'date') {
+                      if (!isTime) {
                         _handleInputChange(
-                          dp['id']?.toString() ?? '',
-                          "\${date.year}-\${date.month.toString().padLeft(2, '0')}-\${date.day.toString().padLeft(2, '0')}",
+                          field.id,
+                          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}",
                         );
                       } else {
                         final time = await showTimePicker(
@@ -416,19 +827,14 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                             time.hour,
                             time.minute,
                           );
-                          _handleInputChange(
-                            dp['id']?.toString() ?? '',
-                            dt.toIso8601String(),
-                          );
+                          _handleInputChange(field.id, dt.toIso8601String());
                         }
                       }
                     }
                   },
                   decoration: InputDecoration(
                     filled: true,
-                    fillColor: isDark
-                        ? AppTheme.surfaceDark
-                        : AppTheme.surfaceLight,
+                    fillColor: colors.surfaceContainerLowest,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
                       borderSide: BorderSide(
@@ -441,32 +847,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                     ),
                     suffixIcon: Icon(
                       Icons.calendar_today,
-                      color: AppTheme.primary,
-                    ),
-                  ),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                )
-              : TextFormField(
-                  initialValue: value?.toString() ?? '',
-                  onChanged: (val) =>
-                      _handleInputChange(dp['id']?.toString() ?? '', val),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: isDark
-                        ? AppTheme.surfaceDark
-                        : AppTheme.surfaceLight,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 20,
+                      color: colors.primary,
                     ),
                   ),
                   style: const TextStyle(
@@ -474,18 +855,72 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-        ],
-      ),
-    );
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                initialValue: value?.toString() ?? '',
+                onChanged: (val) => _handleInputChange(field.id, val),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: colors.surfaceContainerLowest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(
+                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 20,
+                  ),
+                ),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     if (_loading)
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dataPoints = _schemaMap['data_points'] as List? ?? [];
+    final numericFields = _tracker.fields
+        .where((f) => f.type == TrackerFieldType.number)
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -512,9 +947,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                   ? Icons.notifications_active
                   : Icons.notifications_off,
             ),
-            color: _tracker.notificationsEnabled
-                ? AppTheme.primary
-                : Colors.grey,
+            color: _tracker.notificationsEnabled ? colors.primary : Colors.grey,
             onPressed: _toggleNotifications,
           ),
         ],
@@ -523,16 +956,16 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           // Basic Chart Placeholder or Implementation
-          if (_entries.isNotEmpty &&
-              dataPoints.any((dp) => dp['data_type'] == 'number')) ...[
+          if (_entries.isNotEmpty && numericFields.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+                color: isDark
+                    ? colors.surfaceContainerLowest
+                    : colors.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                ),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -542,9 +975,9 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                     children: [
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.analytics,
-                            color: AppTheme.primary,
+                            color: colors.primary,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
@@ -615,7 +1048,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: _chartType == 'line'
-                                          ? AppTheme.primary
+                                          ? colors.primary
                                           : Colors.transparent,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
@@ -645,7 +1078,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: _chartType == 'bar'
-                                          ? AppTheme.primary
+                                          ? colors.primary
                                           : Colors.transparent,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
@@ -670,61 +1103,52 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                   const SizedBox(height: 16),
 
                   // Chart Field Filters
-                  if (dataPoints
-                      .where((dp) => dp['data_type'] == 'number')
-                      .isNotEmpty) ...[
+                  if (numericFields.isNotEmpty) ...[
                     Wrap(
                       spacing: 8.0,
                       runSpacing: 4.0,
-                      children: dataPoints
-                          .where((dp) => dp['data_type'] == 'number')
-                          .map((dp) {
-                            final id = dp['id'].toString();
-                            final isSelected = _selectedChartFields.contains(
-                              id,
-                            );
-                            return FilterChip(
-                              label: Text(
-                                dp['label']?.toString() ?? 'Unknown',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isSelected
-                                      ? Colors.white
-                                      : (isDark
-                                            ? Colors.grey[400]
-                                            : Colors.grey[800]),
-                                ),
-                              ),
-                              selected: isSelected,
-                              selectedColor: AppTheme.primary,
-                              checkmarkColor: Colors.white,
-                              backgroundColor: isDark
-                                  ? Colors.grey[800]
-                                  : Colors.grey[200],
-                              onSelected: (bool selected) {
-                                setState(() {
-                                  if (selected) {
-                                    _selectedChartFields.add(id);
-                                  } else {
-                                    if (_selectedChartFields.length > 1) {
-                                      _selectedChartFields.remove(id);
-                                    } else {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'At least one field must be selected for the chart.',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                });
-                              },
-                            );
-                          })
-                          .toList(),
+                      children: numericFields.map((f) {
+                        final id = f.id;
+                        final isSelected = _selectedChartFields.contains(id);
+                        return FilterChip(
+                          label: Text(
+                            f.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isSelected
+                                  ? Colors.white
+                                  : (isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[800]),
+                            ),
+                          ),
+                          selected: isSelected,
+                          selectedColor: colors.primary,
+                          checkmarkColor: Colors.white,
+                          backgroundColor: isDark
+                              ? Colors.grey[800]
+                              : Colors.grey[200],
+                          onSelected: (bool selected) {
+                            setState(() {
+                              if (selected) {
+                                _selectedChartFields.add(id);
+                              } else {
+                                if (_selectedChartFields.length > 1) {
+                                  _selectedChartFields.remove(id);
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'At least one field must be selected for the chart.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -877,8 +1301,8 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                                 text: (rod.toY).toStringAsFixed(
                                                   1,
                                                 ),
-                                                style: const TextStyle(
-                                                  color: AppTheme.primary,
+                                                style: TextStyle(
+                                                  color: colors.primary,
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w500,
                                                 ),
@@ -945,18 +1369,41 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                 'Log New Entry',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  'Today',
-                  style: TextStyle(
-                    color: AppTheme.primary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+              // Tappable date pill
+              GestureDetector(
+                onTap: () => _showDatePicker(context, colors, isDark),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.3),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.calendar_month_rounded,
+                        size: 14,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _formatEntryDate(_entryDate),
+                        style: TextStyle(
+                          color: colors.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -965,7 +1412,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           const SizedBox(height: 24),
 
           // Dynamic Form
-          ...dataPoints.map((dp) => _buildInput(dp)).toList(),
+          ..._tracker.fields.map((field) => _buildInput(field)),
 
           const SizedBox(height: 16),
           ElevatedButton.icon(
@@ -985,7 +1432,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
+              backgroundColor: colors.primary,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 20),
               shape: RoundedRectangleBorder(

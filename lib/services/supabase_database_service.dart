@@ -1,0 +1,320 @@
+import 'dart:developer' as developer;
+import 'dart:io';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+import '../models/models.dart';
+import 'base_database_service.dart';
+
+/// SupabaseDatabaseService translates between Flutter's local model field names
+/// and the Supabase v2.0 cloud schema field names:
+///   - Tracker: local 'name'/'schema' <-> cloud 'title'/'ai_schema'
+///   - Entry: local 'entries.data' <-> cloud 'tracker_logs.entry_data' (JSONB)
+///
+/// Tables that only exist locally (categories, tracker_analyses, overall_analyses,
+/// metadata) return empty/no-op so the DatabaseService proxy works seamlessly.
+class SupabaseDatabaseService implements BaseDatabaseService {
+  final _client = Supabase.instance.client;
+  final uuid = const Uuid();
+
+  String? get _userId => _client.auth.currentUser?.id;
+
+  /// Uploads an image to the 'tracker_images' bucket and returns the public URL.
+  Future<String?> uploadImage(String path, String fileName) async {
+    final userId = _userId;
+    if (userId == null) return null;
+
+    try {
+      final file = File(path);
+      final remotePath = 'entries/$userId/$fileName';
+      
+      await _client.storage.from('tracker_images').upload(
+        remotePath,
+        file,
+        fileOptions: const FileOptions(cacheControl: '3600', upsert: true),
+      );
+      
+      return _client.storage.from('tracker_images').getPublicUrl(remotePath);
+    } catch (e) {
+      developer.log('Upload error: $e', name: 'Supabase');
+      return null;
+    }
+  }
+
+  // ── CATEGORIES ────────────────────────────────────────────────────────────
+  @override
+  Future<List<Category>> getCategories() async {
+    try {
+      final response = await _client
+          .from('categories')
+          .select()
+          .eq('is_deleted', false)
+          .order('name', ascending: true);
+      return (response as List).map((json) => Category.fromMap(json)).toList();
+    } catch (e) {
+      developer.log('getCategories error: $e', name: 'Supabase');
+      return [];
+    }
+  }
+
+  @override
+  Future<Category> addCategory(String name, String emoji) async {
+    final category = Category(
+      id: uuid.v4(),
+      name: name,
+      emoji: emoji,
+      createdAt: DateTime.now(),
+    );
+    
+    final userId = _userId;
+    if (userId != null) {
+      await _client.from('categories').insert({...category.toMap(), 'user_id': userId});
+    }
+    
+    return category;
+  }
+
+  // ── TRACKERS (cloud: id, user_id, title, ai_schema JSONB, created_at,
+  //              updated_at, free_routines_generated) ──────────────────────────
+  @override
+  Future<List<Tracker>> getTrackers() async {
+    try {
+        final response = await _client
+            .from('trackers')
+            .select()
+            .order('created_at', ascending: false);
+      return (response as List)
+          .map((json) => Tracker.fromCloudMap(json))
+          .toList();
+    } catch (e) {
+      developer.log('getTrackers error: $e', name: 'Supabase');
+      return [];
+    }
+  }
+
+  @override
+  Future<Tracker?> getTracker(String id) async {
+    try {
+      final response = await _client
+          .from('trackers')
+          .select()
+          .eq('id', id)
+          .maybeSingle();
+      if (response == null) return null;
+      return Tracker.fromCloudMap(response);
+    } catch (e) {
+      developer.log('getTracker error: $e', name: 'Supabase');
+      return null;
+    }
+  }
+
+  @override
+  Future<Tracker> addTracker({
+    required String name,
+    required String description,
+    required List<TrackerField> fields,
+    String? categoryId,
+  }) async {
+    final userId = _userId;
+    final tracker = Tracker(
+      id: uuid.v4(),
+      name: name,
+      description: description,
+      fields: fields,
+      notificationsEnabled: false,
+      categoryId: categoryId,
+      pinned: false,
+      createdAt: DateTime.now(),
+    );
+
+    if (userId != null) {
+      await _client.from('trackers').insert(tracker.toCloudMap(userId));
+    }
+    
+    return tracker;
+  }
+
+  @override
+  Future<Tracker> updateTracker(Tracker tracker) async {
+    final userId = _userId;
+    if (userId == null) return tracker;
+
+    await _client.from('trackers').update({
+      'title': tracker.name,
+      'ai_schema': tracker.fields.map((f) => f.toMap()).toList(),
+      'free_routines_generated': tracker.freeRoutinesGenerated,
+      'updated_at': DateTime.now().toIso8601String(),
+    }).eq('id', tracker.id);
+
+    return tracker;
+  }
+
+  @override
+  Future<void> deleteTracker(String id) async {
+    await _client.from('trackers').delete().eq('id', id);
+  }
+
+  @override
+  Future<int> getTrackersCount() async {
+    try {
+      return await _client
+          .from('trackers')
+          .count(CountOption.exact);
+    } catch (e) {
+      developer.log('getTrackersCount error: $e', name: 'Supabase');
+      return 0;
+    }
+  }
+
+  // ── ENTRIES / TRACKER_LOGS (cloud: tracker_logs with entry_data JSONB) ─────
+  @override
+  Future<List<Entry>> getEntries(String trackerId) async {
+    try {
+      final response = await _client
+          .from('tracker_logs')
+          .select()
+          .eq('tracker_id', trackerId)
+          .order('created_at', ascending: false);
+      return (response as List)
+          .map((json) => Entry.fromCloudMap(json))
+          .toList();
+    } catch (e) {
+      developer.log('getEntries error: $e', name: 'Supabase');
+      return [];
+    }
+  }
+
+  @override
+  Future<List<Entry>> getEntriesSorted({
+    required String trackerId,
+    required String fieldId,
+    required bool ascending,
+  }) async {
+    try {
+      final response = await _client
+          .from('tracker_logs')
+          .select()
+          .eq('tracker_id', trackerId)
+          .order('entry_data->>$fieldId', ascending: ascending);
+      return (response as List)
+          .map((json) => Entry.fromCloudMap(json))
+          .toList();
+    } catch (e) {
+      developer.log('getEntriesSorted error: $e', name: 'Supabase');
+      return [];
+    }
+  }
+
+  @override
+  Future<List<Entry>> getRecentEntries() async {
+    try {
+      final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
+      final response = await _client
+          .from('tracker_logs')
+          .select()
+          .gte('created_at', sevenDaysAgo.toIso8601String())
+          .order('created_at', ascending: false);
+      return (response as List)
+          .map((json) => Entry.fromCloudMap(json))
+          .toList();
+    } catch (e) {
+      developer.log('getRecentEntries error: $e', name: 'Supabase');
+      return [];
+    }
+  }
+
+  @override
+  Future<Entry> addEntry(String trackerId, Map<String, dynamic> values, {DateTime? createdAt}) async {
+    final userId = _userId;
+    final entry = Entry(
+      id: uuid.v4(),
+      trackerId: trackerId,
+      values: values,
+      createdAt: createdAt ?? DateTime.now(),
+    );
+
+    if (userId != null) {
+      await _client.from('tracker_logs').insert(entry.toCloudMap(userId));
+    }
+    return entry;
+  }
+
+  @override
+  Future<Entry> updateEntry(Entry entry) async {
+    await _client.from('tracker_logs').update({
+      'entry_data': entry.values,
+      'log_date': entry.createdAt.toIso8601String().substring(0, 10),
+    }).eq('id', entry.id);
+    return entry;
+  }
+
+  @override
+  Future<void> deleteEntry(String id) async {
+    await _client.from('tracker_logs').delete().eq('id', id);
+  }
+
+  // ── ANALYSES (local-only, no cloud equivalent in v2) ────────────────────────
+  @override
+  Future<void> saveAnalysis(TrackerAnalysis analysis) async {
+    // Analyses are local-only in v2 schema
+    developer.log('saveAnalysis: no-op on cloud (local-only)', name: 'Supabase');
+  }
+
+  @override
+  Future<List<TrackerAnalysis>> getAnalysesForTracker(String trackerId) async => [];
+
+  @override
+  Future<void> saveOverallAnalysis(TrackerAnalysis analysis) async {
+    developer.log('saveOverallAnalysis: no-op on cloud (local-only)', name: 'Supabase');
+  }
+
+  @override
+  Future<List<TrackerAnalysis>> getOverallAnalyses() async => [];
+
+  @override
+  Future<void> clearAllData() async {
+    final userId = _userId;
+    if (userId == null) return;
+    
+    // Bulk delete all user records from cloud tables
+    await _client.from('tracker_logs').delete().eq('user_id', userId);
+    await _client.from('trackers').delete().eq('user_id', userId);
+  }
+
+  // ── METADATA (local-only) ────────────────────────────────────────────────────
+  @override
+  Future<String?> getMetadata(String key) async => null;
+
+  @override
+  Future<void> setMetadata(String key, String value) async {
+    developer.log('setMetadata: no-op on cloud', name: 'Supabase');
+  }
+
+  // ── SYNC HELPERS ─────────────────────────────────────────────────────────────
+  @override
+  Future<void> syncCategory(Category category) async {
+    // No categories table in Supabase v2
+  }
+
+  @override
+  Future<void> syncTracker(Tracker tracker) async {
+    final userId = _userId;
+    if (userId == null) return;
+    await _client.from('trackers').upsert(tracker.toCloudMap(userId));
+  }
+
+  @override
+  Future<void> syncEntry(Entry entry) async {
+    final userId = _userId;
+    if (userId == null) return;
+    await _client.from('tracker_logs').upsert(entry.toCloudMap(userId));
+  }
+
+  @override
+  Future<void> wipeDatabase() async {
+    final userId = _userId;
+    if (userId == null) return;
+    // Cascading deletes from profiles will handle tracker_logs via tracker_id FK
+    await _client.from('tracker_logs').delete().eq('user_id', userId);
+    await _client.from('trackers').delete().eq('user_id', userId);
+  }
+}

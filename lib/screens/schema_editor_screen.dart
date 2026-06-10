@@ -29,24 +29,12 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
   @override
   void initState() {
     super.initState();
-    try {
-      final sourceSchemaStr =
-          widget.tracker?.schema ?? widget.initialSchema ?? '{}';
-      schema = jsonDecode(sourceSchemaStr);
-    } catch (e) {
-      final sourceSchemaStr =
-          widget.tracker?.schema ?? widget.initialSchema ?? '{}';
-      String sanitized = sourceSchemaStr.replaceAll("'", '"');
-      try {
-        schema = jsonDecode(sanitized);
-      } catch (e2) {
-        schema = {
-          'tracker_name': widget.tracker?.name ?? 'New Tracker',
-          'description': widget.tracker?.description ?? '',
-          'data_points': [],
-        };
-      }
-    }
+    final fields = widget.tracker?.fields ?? [];
+    schema = {
+      'tracker_name': widget.tracker?.name ?? 'New Tracker',
+      'description': widget.tracker?.description ?? '',
+      'data_points': fields.map((f) => f.toMap()).toList(),
+    };
 
     _nameController.text =
         schema['tracker_name']?.toString() ?? widget.tracker?.name ?? '';
@@ -62,7 +50,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
       _dataPoints.add({
         'id': 'field_\${DateTime.now().millisecondsSinceEpoch}',
         'label': 'New Field',
-        'data_type': 'number',
+        'type': 'number',
       });
     });
   }
@@ -92,7 +80,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
       id: widget.tracker!.id,
       name: _nameController.text,
       description: _descController.text,
-      schema: updatedSchemaStr,
+      fields: _dataPoints.map((dp) => TrackerField.fromMap(dp as Map<String, dynamic>)).toList(),
       notificationRoutine: widget.tracker!.notificationRoutine,
       notificationsEnabled: widget.tracker!.notificationsEnabled,
       categoryId: widget.tracker!.categoryId,
@@ -111,12 +99,13 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: isDark
-          ? AppTheme.backgroundDark
-          : AppTheme.backgroundLight,
+          ? colors.background
+          : colors.background,
       appBar: AppBar(
         title: const Text('Edit Tracker Schema'),
         backgroundColor: Colors.transparent,
@@ -134,7 +123,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                   ),
                 )
               : IconButton(
-                  icon: const Icon(Icons.check, color: AppTheme.primary),
+                  icon: Icon(Icons.check, color: colors.primary),
                   onPressed: _saveSchema,
                 ),
         ],
@@ -155,8 +144,8 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                 labelText: 'Tracker Name',
                 filled: true,
                 fillColor: isDark
-                    ? AppTheme.surfaceDark
-                    : AppTheme.surfaceLight,
+                    ? colors.surfaceContainerLowest
+                    : colors.surfaceContainerLowest,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -171,8 +160,8 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                 labelText: 'Description',
                 filled: true,
                 fillColor: isDark
-                    ? AppTheme.surfaceDark
-                    : AppTheme.surfaceLight,
+                    ? colors.surfaceContainerLowest
+                    : colors.surfaceContainerLowest,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -203,11 +192,11 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                 margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+                  color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                  ),
+                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                 ),
                 child: Column(
                   children: [
@@ -218,7 +207,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                           'Field ${idx + 1}',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.primary,
+                            color: colors.primary,
                           ),
                         ),
                         IconButton(
@@ -244,14 +233,14 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: dp['data_type']?.toString() ?? 'number',
+                      value: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
                       decoration: const InputDecoration(labelText: 'Data Type'),
                       items: const [
                         DropdownMenuItem(
                           value: 'number',
-                          child: Text('Number'),
+                          child: Text('Number (Input)'),
                         ),
-                        DropdownMenuItem(value: 'text', child: Text('Text')),
+                        DropdownMenuItem(value: 'text', child: Text('Text (Input)')),
                         DropdownMenuItem(
                           value: 'boolean',
                           child: Text('Boolean (Checkbox)'),
@@ -261,17 +250,35 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                           child: Text('Date & Time'),
                         ),
                         DropdownMenuItem(
-                          value: 'select',
+                          value: 'list',
                           child: Text('Select (Dropdown)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'slider',
+                          child: Text('Slider (Scale)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'duration',
+                          child: Text('Duration (Timer)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'photo',
+                          child: Text('Photo (Camera)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'location',
+                          child: Text('Location (GPS)'),
                         ),
                       ],
                       onChanged: (val) {
                         setState(() {
-                          _dataPoints[idx]['data_type'] = val;
+                          _dataPoints[idx]['type'] = val;
+                          // Remove legacy key if it exists
+                          _dataPoints[idx].remove('data_type');
                         });
                       },
                     ),
-                    if (dp['data_type'] == 'number') ...[
+                    if (dp['type'] == 'number' || dp['data_type'] == 'number') ...[
                       const SizedBox(height: 16),
                       TextField(
                         controller: TextEditingController(
@@ -285,7 +292,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                         },
                       ),
                     ],
-                    if (dp['data_type'] == 'select') ...[
+                    if (dp['type'] == 'list' || dp['data_type'] == 'select' || dp['data_type'] == 'list') ...[
                       const SizedBox(height: 16),
                       TextField(
                         controller: TextEditingController(

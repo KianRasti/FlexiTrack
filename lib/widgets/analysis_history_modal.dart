@@ -7,6 +7,7 @@ import '../utils/theme.dart';
 import 'package:intl/intl.dart';
 
 void showAnalysisHistoryModal(BuildContext context) {
+  final colors = Theme.of(context).extension<AppThemeColors>()!;
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -20,6 +21,7 @@ class _AnalysisHistoryModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final appState = context.watch<AppState>();
     final history = appState.overallAnalyses;
@@ -28,7 +30,7 @@ class _AnalysisHistoryModal extends StatelessWidget {
       height: MediaQuery.of(context).size.height * 0.85,
       padding: const EdgeInsets.only(top: 16),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.surfaceDark : Colors.white,
+        color: isDark ? colors.surfaceContainerLowest : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(

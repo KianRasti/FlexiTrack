@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../utils/theme.dart';
-import 'settings_screen.dart';
 import 'schema_editor_screen.dart';
 import '../widgets/limit_reached_modal.dart';
+import '../services/ad_service.dart';
+import '../services/telemetry_service.dart';
+import '../models/models.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
   const CreateTrackerScreen({Key? key}) : super(key: key);
@@ -21,6 +24,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   bool _loading = false;
   Map<String, dynamic>? _schema;
   String? _selectedCategory;
+  int _refineRights = 0;
 
   @override
   void dispose() {
@@ -31,7 +35,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   Future<void> _handleGenerate() async {
     final appState = Provider.of<AppState>(context, listen: false);
     if (appState.trackers.length >=
-        AppState.maxTrackers + appState.bonusTrackers) {
+        AppState.maxTrackersFree + appState.bonusTrackers) {
       showTrackerLimitModal(context);
       return;
     }
@@ -39,27 +43,33 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty) return;
 
-    final apiKey = appState.getActiveApiKey();
+    // Ad Gate for Free Users: Ad per Generation
+    if (!appState.isPro) {
+      if (_refineRights > 0) {
+        // Use a refining right
+        setState(() => _refineRights--);
+        developer.log('Using refining right. Remaining: $_refineRights', name: 'Monetization');
+      } else {
+        // Need an ad
+        setState(() => _loading = true);
+        
+        final bool adSuccess = await AdService.instance.showRewardedAd(
+          onRewardEarned: () {
+            developer.log('User earned reward for schema generation', name: 'Monetization');
+            setState(() => _refineRights = 2); // Unlock 2 refinements
+          },
+          onFailed: () {
+             ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('No ads available currently. Please try again later or upgrade.')),
+            );
+          },
+        );
 
-    if (apiKey.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Please enter your ${appState.defaultProvider} API key in Settings first.',
-          ),
-          action: SnackBarAction(
-            label: 'Settings',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
+        if (!adSuccess) {
+          if (mounted) setState(() => _loading = false);
+          return;
+        }
+      }
     }
 
     setState(() {
@@ -70,23 +80,24 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     });
 
     try {
+      await TelemetryService().logEvent('ai_generation_started', payload: {'is_pro': appState.isPro});
       final schemaData = await AIService.generateTrackerSchema(
         _messages,
-        appState.defaultProvider,
-        appState.defaultModel,
-        apiKey,
+        appState.isPro,
       );
+      await TelemetryService().logEvent('ai_generation_completed');
 
       setState(() {
         _schema = schemaData;
         _messages.add(
-          ChatMessage(role: 'assistant', content: schemaData.toString()),
+          ChatMessage(role: 'assistant', content: jsonEncode(schemaData)),
         );
         if (appState.categories.isNotEmpty && _selectedCategory == null) {
           _selectedCategory = appState.categories.first.id;
         }
       });
     } catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to generate: $error')));
@@ -107,7 +118,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
     final appState = Provider.of<AppState>(context, listen: false);
     if (appState.trackers.length >=
-        AppState.maxTrackers + appState.bonusTrackers) {
+        AppState.maxTrackersFree + appState.bonusTrackers) {
       showTrackerLimitModal(context);
       return;
     }
@@ -115,12 +126,37 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     setState(() => _loading = true);
 
     try {
+      // 1. Safely extract the data. If the AI forgot a field, use a safe default!
+      final String safeTitle =
+          (_schema!['tracker_name'] ?? _schema!['title'] ?? 'New Tracker')
+              .toString();
+
+      // AI often forgets descriptions. Default it to an empty string to prevent the Null crash.
+      final String safeDescription = (_schema!['description'] ?? '').toString();
+
+      // Robustly handle schema list (look for 'data_points' or 'schema')
+      final dynamic rawData = _schema!['data_points'] ?? _schema!['schema'] ?? [];
+      final List<dynamic> dataPoints = rawData is List ? rawData : [];
+
+      final List<TrackerField> fields = dataPoints.map((dp) {
+        return TrackerField.fromMap(dp is Map ? Map<String, dynamic>.from(dp) : {});
+      }).toList();
+
+      if (fields.isEmpty) {
+        throw Exception('AI failed to generate any tracking metrics.');
+      }
+
       await appState.addTracker(
-        name: _schema!['tracker_name'],
-        description: _schema!['description'] ?? '',
-        schema: jsonEncode(_schema),
+        name: safeTitle,
+        description: safeDescription,
+        fields: fields,
         categoryId: _selectedCategory,
       );
+
+      await TelemetryService().logEvent('track_created', payload: {
+        'category': _selectedCategory ?? 'none',
+        'fields_count': fields.length,
+      });
       await appState.fetchData();
       if (mounted) {
         Navigator.pop(context);
@@ -129,12 +165,13 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
         ).showSnackBar(const SnackBar(content: Text('Tracker created!')));
       }
     } catch (e) {
+      if (!mounted) return;
       if (e.toString().contains('MAX_TRACKERS_REACHED')) {
         showTrackerLimitModal(context);
       } else {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error saving tracker: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error saving tracker: $e')),
+        );
       }
     } finally {
       setState(() => _loading = false);
@@ -143,6 +180,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -175,10 +213,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 ),
               );
             },
-            child: const Text(
+            child: Text(
               'Help',
               style: TextStyle(
-                color: AppTheme.primary,
+                color: colors.primary,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -207,7 +245,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
               Text(
                 'Describe your ideal tracker and our AI will build the database for you.',
                 style: TextStyle(
-                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                 ),
               ),
               const SizedBox(height: 24),
@@ -215,11 +253,11 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
               // Input Area
               Container(
                 decoration: BoxDecoration(
-                  color: isDark ? AppTheme.surfaceDark : Colors.white,
+                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                  ),
+                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                 ),
                 child: Column(
                   children: [
@@ -231,7 +269,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         hintText:
                             "E.g., 'I want to track my heavy lifting sessions. I need to record the exercise name, weight in kg, sets, reps, and how tired I felt afterwards.'",
                         hintStyle: TextStyle(
-                          color: isDark ? Colors.grey[600] : Colors.grey[400],
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
                         ),
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.all(16),
@@ -270,7 +308,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                   ? (isDark
                                         ? Colors.grey[800]
                                         : Colors.grey[200])
-                                  : AppTheme.primary,
+                                  : colors.primary,
                               child: _loading
                                   ? const SizedBox(
                                       width: 20,
@@ -300,13 +338,54 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
               const SizedBox(height: 24),
 
+              // Refine Rights Indicator
+              if (!appState.isPro && _schema != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12.0),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _refineRights > 0 
+                          ? colors.primary.withValues(alpha: 0.1) 
+                          : Colors.orange.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _refineRights > 0 
+                            ? colors.primary.withValues(alpha: 0.3) 
+                            : Colors.orange.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _refineRights > 0 ? Icons.auto_awesome_outlined : Icons.ads_click,
+                          size: 14,
+                          color: _refineRights > 0 ? colors.primary : Colors.orange,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _refineRights > 0 
+                              ? '$_refineRights free refinements left' 
+                              : 'Watch ad for 2 more refinements',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: _refineRights > 0 ? colors.primary : Colors.orange,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
               // AI Interpretation
               if (_schema != null) ...[
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.psychology,
-                      color: AppTheme.primary,
+                      color: colors.primary,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -316,7 +395,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.2,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
                   ],
@@ -325,11 +404,11 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: isDark ? AppTheme.surfaceDark : Colors.white,
+                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
+                    border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,9 +432,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                   'Based on your description',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: isDark
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
+                                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                                   ),
                                 ),
                               ],
@@ -367,10 +444,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.green.withOpacity(0.1),
+                              color: Colors.green.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: Colors.green.withOpacity(0.3),
+                                color: Colors.green.withValues(alpha: 0.3),
                               ),
                             ),
                             child: const Text(
@@ -391,7 +468,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1.2,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -436,9 +513,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1.2,
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
+                              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                             ),
                           ),
                           TextButton.icon(
@@ -469,7 +544,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      ...(_schema!['data_points'] as List).map((dp) {
+                      ...((_schema!['data_points'] ?? _schema!['schema'] ?? []) as List).map((dp) {
+                        final String fieldLabel = (dp['label'] ?? dp['task'] ?? dp['metric'] ?? dp['name'] ?? 'Unnamed Field').toString();
+                        final String fieldType = (dp['type'] ?? dp['data_type'] ?? 'text').toString();
+                        final String fieldUnit = dp['unit'] != null ? "(${dp['unit']})" : "";
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
@@ -488,7 +566,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                 width: 40,
                                 height: 40,
                                 decoration: BoxDecoration(
-                                  color: Colors.blue.withOpacity(0.1),
+                                  color: Colors.blue.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: const Icon(
@@ -502,18 +580,16 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      dp['label'] ?? 'Field',
+                                      fieldLabel,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                     Text(
-                                      '${dp["data_type"]} ${dp["unit"] != null ? "(${dp["unit"]})" : ""}',
+                                      '$fieldType $fieldUnit',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: isDark
-                                            ? Colors.grey[400]
-                                            : Colors.grey[600],
+                                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                                       ),
                                     ),
                                   ],
@@ -545,8 +621,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? AppTheme.backgroundDark
-                      : AppTheme.backgroundLight,
+                      ? colors.background
+                      : colors.background,
                   border: Border(
                     top: BorderSide(
                       color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
@@ -589,7 +665,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         label: const Text('Build Tracker'),
                         onPressed: _loading ? null : _handleSave,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primary,
+                          backgroundColor: colors.primary,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           shape: RoundedRectangleBorder(

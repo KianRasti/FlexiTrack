@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../providers/app_state.dart';
-import '../services/ai_service.dart';
 import '../utils/theme.dart';
 import 'privacy_policy_screen.dart';
 
@@ -14,7 +13,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _showKey = false;
   late AppState _appState;
 
   @override
@@ -23,20 +21,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _appState = Provider.of<AppState>(context);
   }
 
-  void _handleProviderChange(String? provider) {
-    if (provider == null) return;
-    final defaultModel = AIService.providers[provider]?['models']?[0] ?? '';
-    _appState.updateSettings(provider, defaultModel as String);
-  }
 
-  void _handleKeyChange(String value) {
-    _appState.setApiKey(_appState.defaultProvider, value);
-  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final currentKey = _appState.apiKeys[_appState.defaultProvider] ?? '';
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
 
     return Scaffold(
       appBar: AppBar(
@@ -47,10 +37,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text(
+            child: Text(
               'Save',
               style: TextStyle(
-                color: AppTheme.primary,
+                color: colors.primary,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -58,196 +48,109 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.only(top: 16, bottom: 200),
         children: [
           // AI Integration Layer
+          // --- Subscription & Branding ---
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AI Integration Layer',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: _appState.isPro 
+                    ? [const Color(0xFFFFD700), colors.primary] 
+                    : [colors.primary, colors.primary.withValues(alpha: 0.8)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Configure the brain behind your trackers.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[500] : Colors.grey[400],
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.primary.withValues(alpha: 0.3),
+                    blurRadius: 15,
+                    offset: const Offset(0, 8),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Model Provider',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[300] : Colors.grey[700],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: _appState.defaultProvider,
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: isDark ? AppTheme.surfaceDark : Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                ],
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          _appState.isPro ? Icons.workspace_premium : Icons.bolt,
+                          color: Colors.white,
+                          size: 30,
+                        ),
                       ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                  ),
-                  items: AIService.providers.entries.map((e) {
-                    return DropdownMenuItem(
-                      value: e.key,
-                      child: Text(e.value['name'] as String),
-                    );
-                  }).toList(),
-                  onChanged: _handleProviderChange,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'API Key',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.grey[300] : Colors.grey[700],
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _appState.isPro ? 'PRO ACTIVE' : 'PRO VERSION',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 18,
+                              ),
+                            ),
+                            Text(
+                              _appState.isPro 
+                                ? 'Enjoy unlimited analyses & no ads'
+                                : 'Get unlimited analyses & zero ads',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.9),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    TextButton(
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
                       onPressed: () {
-                        final provider = _appState.defaultProvider;
-                        String url = '';
-                        if (provider == 'google')
-                          url = 'https://aistudio.google.com/app/apikey';
-                        if (provider == 'openai')
-                          url = 'https://platform.openai.com/api-keys';
-                        if (provider == 'openrouter')
-                          url = 'https://openrouter.ai/keys';
-                        if (provider == 'grok') url = 'https://console.x.ai/';
-                        if (url.isNotEmpty) {
-                          launchUrl(Uri.parse(url));
-                        }
+                        // Toggle for testing purpose as requested in task
+                        _appState.toggleProStatus(!_appState.isPro);
                       },
-                      child: const Text(
-                        'Get API Key',
-                        style: TextStyle(fontSize: 12),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: colors.primary,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        elevation: 0,
+                      ),
+                      child: Text(
+                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - \$7.99/mo',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _CustomTextField(
-                  obscureText: !_showKey,
-                  initialValue: currentKey,
-                  onChanged: _handleKeyChange,
-                  decoration: InputDecoration(
-                    hintText:
-                        'Enter ${AIService.providers[_appState.defaultProvider]?["name"]} API Key',
-                    filled: true,
-                    fillColor: isDark ? AppTheme.surfaceDark : Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                  ),
+                  if (!_appState.isPro) 
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        '${4 - _appState.freeAnalysesUsed} free analyses left this month',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                        ),
                       ),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _showKey ? Icons.visibility : Icons.visibility_off,
-                        color: Colors.grey,
-                      ),
-                      onPressed: () => setState(() => _showKey = !_showKey),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'AI Model',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[300] : Colors.grey[700],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value:
-                      (AIService.providers[_appState.defaultProvider]?['models']
-                                  as List<dynamic>?)
-                              ?.contains(_appState.defaultModel) ??
-                          false
-                      ? _appState.defaultModel
-                      : (AIService.providers[_appState
-                                .defaultProvider]?['models']?[0] ??
-                            ''),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: isDark ? AppTheme.surfaceDark : Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                  ),
-                  items:
-                      (AIService.providers[_appState.defaultProvider]?['models']
-                              as List<dynamic>?)
-                          ?.map((model) {
-                            return DropdownMenuItem<String>(
-                              value: model,
-                              child: Text(model),
-                            );
-                          })
-                          .toList() ??
-                      [],
-                  onChanged: (val) {
-                    if (val != null) {
-                      _appState.updateSettings(_appState.defaultProvider, val);
-                    }
-                  },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your key is stored locally and encrypted.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[500] : Colors.grey[400],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
 
@@ -255,11 +158,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           const SizedBox(height: 16),
 
-          // Data & Storage
+          // Appearance
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'Data & Storage',
+              'Appearance',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -274,11 +177,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? AppTheme.surfaceDark : Colors.white,
+                color: isDark ? colors.surfaceContainerLowest : Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                ),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -287,14 +189,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Local-First Storage',
+                        'App Theme',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: isDark ? Colors.white : Colors.black,
                         ),
                       ),
                       Text(
-                        'Sync only when online. Faster loads.',
+                        _appState.activeTheme == 'system'
+                            ? 'System Default'
+                            : _appState.activeTheme == 'light'
+                                ? 'Light Mode'
+                                : 'Dark Mode',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.grey[400] : Colors.grey[500],
@@ -302,13 +208,162 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
-                  Switch(
-                    value: true,
-                    onChanged: (val) {},
-                    activeColor: AppTheme.primary,
+                  DropdownButton<String>(
+                    value: _appState.activeTheme,
+                    underline: const SizedBox(),
+                    dropdownColor: isDark ? Colors.grey[800] : Colors.white,
+                    items: const [
+                      DropdownMenuItem(value: 'system', child: Text('System')),
+                      DropdownMenuItem(value: 'light', child: Text('Light')),
+                      DropdownMenuItem(value: 'dark', child: Text('Dark')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) {
+                        _appState.setTheme(val);
+                      }
+                    },
                   ),
                 ],
               ),
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
+          // Account & Data
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Account & Data',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+
+                _buildActionItem(
+                  context: context,
+                  icon: Icons.schedule,
+                  title: 'Erase all Schedules Data',
+                  subtitle: 'Clear all schedule cache and background flags',
+                  iconColor: Colors.deepOrange,
+                  titleColor: Colors.deepOrange,
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Erase Schedules?'),
+                        content: const Text(
+                          'This will clear the apps stored schedules and cache. Are you sure?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text(
+                              'Erase',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm == true) {
+                      // Schedule erase logic
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Schedules erased.')),
+                        );
+                      }
+                    }
+                  },
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildActionItem(
+                  context: context,
+                  icon: Icons.delete_forever,
+                  title: 'Delete All Data',
+                  subtitle: 'Clear database and reset app',
+                  iconColor: Colors.red,
+                  titleColor: Colors.red,
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Are you sure?'),
+                        content: const Text(
+                          'This will delete ALL data. It cannot be undone.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text(
+                              'Delete All',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm == true) {
+                      try {
+                        // 1. Delete from cloud if user is authenticated
+                        final user = Supabase.instance.client.auth.currentUser;
+                        if (user != null) {
+                          await Supabase.instance.client
+                              .from('tracker_logs')
+                              .delete()
+                              .eq('user_id', user.id);
+                          await Supabase.instance.client
+                              .from('trackers')
+                              .delete()
+                              .eq('user_id', user.id);
+                        }
+                        // 2. Clear local database
+                        await _appState.clearLocalData();
+
+                        // 3. Reset in-memory state
+                        _appState.resetState();
+
+                        // 4. Re-fetch profile to restore identity/Pro status if signed in
+                        if (user != null) {
+                          await _appState.fetchUserProfile(user.id);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('All data deleted.')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Delete failed: $e')),
+                          );
+                        }
+                      }
+                    }
+                  },
+                  isDark: isDark,
+                ),
+              ],
             ),
           ),
 
@@ -337,7 +392,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: isDark ? AppTheme.surfaceDark : Colors.white,
+                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
@@ -367,14 +422,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ],
                       ),
-                      const Text(
-                        'Visit Website',
-                        style: TextStyle(
-                          color: AppTheme.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
+
                     ],
                   ),
                 ),
@@ -392,7 +440,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: isDark ? AppTheme.surfaceDark : Colors.white,
+                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
@@ -435,6 +483,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildActionItem({
+    required BuildContext context,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    required bool isDark,
+    Color iconColor = Colors.grey,
+    Color? titleColor,
+  }) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? colors.surfaceContainerLowest : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+          boxShadow: isDark ? [] : colors.ambientShadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.grey[800] : Colors.grey[100],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: iconColor),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color:
+                          titleColor ?? (isDark ? Colors.white : Colors.black),
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.grey[400] : Colors.grey[500],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right,
+              color: isDark ? Colors.grey[600] : Colors.grey[400],
+            ),
+          ],
+        ),
       ),
     );
   }

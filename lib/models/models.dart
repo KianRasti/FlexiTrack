@@ -1,22 +1,121 @@
+import 'dart:convert';
+import 'package:uuid/uuid.dart';
+
+enum TrackerFieldType {
+  text,
+  number,
+  boolean,
+  slider,
+  list, // Multi-choice/Dropdown
+  photo,
+  duration, // Timer/Stopwatch
+  location,
+}
+
+class TrackerField {
+  final String id;
+  final String label;
+  final TrackerFieldType type;
+  final String? unit;
+  final List<String>? options; // For list type
+  final Map<String, dynamic>? validationRules;
+  
+  // Advanced Metadata
+  final double? minValue;
+  final double? maxValue;
+  final double? step;
+
+  TrackerField({
+    required this.id,
+    required this.label,
+    required this.type,
+    this.unit,
+    this.options,
+    this.validationRules,
+    this.minValue,
+    this.maxValue,
+    this.step,
+  });
+
+  factory TrackerField.fromMap(Map<String, dynamic> map) {
+    // Robust key extraction as AI sometimes varies field names
+    final String label = (map['label'] ?? map['task'] ?? map['metric'] ?? 'Unnamed Metric').toString();
+    final String rawType = (map['type'] ?? map['data_type'] ?? 'text').toString().toLowerCase();
+
+    // Map AI names to internal Enum names
+    final type = Tracker._mapLegacyType(rawType);
+
+    // Advanced fallbacks for new UI types (slider, list, timer)
+    final double? parsedMin = double.tryParse(map['min_value']?.toString() ?? map['minValue']?.toString() ?? '');
+    final double? parsedMax = double.tryParse(map['max_value']?.toString() ?? map['maxValue']?.toString() ?? '');
+    final double? parsedStep = double.tryParse(map['step']?.toString() ?? '');
+    
+    // If it's a slider, guarantee values to prevent UI crash
+    double? finalMin = parsedMin;
+    double? finalMax = parsedMax;
+    double? finalStep = parsedStep;
+    
+    if (type == TrackerFieldType.slider) {
+      finalMin ??= 0.0;
+      finalMax ??= 10.0;
+      finalStep ??= 1.0;
+    }
+
+    final List<String>? options = map['options'] is List 
+        ? List<String>.from(map['options']) 
+        : (type == TrackerFieldType.list ? ['Yes', 'No'] : null);
+
+    return TrackerField(
+      id: (map['id'] ?? map['field_id'] ?? label.toLowerCase().replaceAll(' ', '_')).toString(),
+      label: label,
+      type: type,
+      unit: map['unit']?.toString(),
+      options: options,
+      validationRules: map['validation_rules'] is Map<String, dynamic> ? map['validation_rules'] : null,
+      minValue: finalMin,
+      maxValue: finalMax,
+      step: finalStep,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'label': label,
+      'type': type.name,
+      'unit': unit,
+      'options': options,
+      'validation_rules': validationRules,
+      'min_value': minValue,
+      'max_value': maxValue,
+      'step': step,
+    };
+  }
+}
+
+
 class Category {
   final String id;
   final String name;
   final String emoji;
+  final bool isDeleted;
   final DateTime createdAt;
 
   Category({
     required this.id,
     required this.name,
     required this.emoji,
+    this.isDeleted = false,
     required this.createdAt,
   });
 
   factory Category.fromMap(Map<String, dynamic> map) {
     return Category(
       id: map['id'],
-      name: map['name'],
-      emoji: map['emoji'],
-      createdAt: DateTime.parse(map['created_at']),
+      name: map['name'] ?? '',
+      emoji: map['emoji'] ?? '📊',
+      isDeleted: map['is_deleted'] == 1 || map['is_deleted'] == true,
+      createdAt: DateTime.parse(map['created_at'] ?? DateTime.now().toIso8601String()),
     );
   }
 
@@ -25,6 +124,7 @@ class Category {
       'id': id,
       'name': name,
       'emoji': emoji,
+      'is_deleted': isDeleted ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -32,9 +132,9 @@ class Category {
 
 class Tracker {
   final String id;
-  final String name;
+  final String name; 
   final String description;
-  final String schema;
+  final List<TrackerField> fields;
   final String? notificationRoutine;
   final bool notificationsEnabled;
   final String? categoryId;
@@ -43,13 +143,15 @@ class Tracker {
   final String? customMsgText;
   final String? scheduledTime;
   final String? sharableId;
+  final int routinesGenerated;
+  final int freeRoutinesGenerated;
   final DateTime createdAt;
 
   Tracker({
     required this.id,
     required this.name,
-    required this.description,
-    required this.schema,
+    this.description = '',
+    required this.fields,
     this.notificationRoutine,
     required this.notificationsEnabled,
     this.categoryId,
@@ -58,33 +160,104 @@ class Tracker {
     this.customMsgText,
     this.scheduledTime,
     this.sharableId,
+    this.routinesGenerated = 0,
+    this.freeRoutinesGenerated = 0,
     required this.createdAt,
   });
 
+  /// Reads from local SQLite map
   factory Tracker.fromMap(Map<String, dynamic> map) {
     return Tracker(
       id: map['id'],
-      name: map['name'],
+      name: map['name'] ?? '',
       description: map['description'] ?? '',
-      schema: map['schema'],
+      fields: _parseSchemaSafely(map['schema']),
       notificationRoutine: map['notification_routine'],
-      notificationsEnabled: map['notifications_enabled'] == 1,
-      categoryId: map['category_id'],
-      pinned: map['pinned'] == 1,
+      notificationsEnabled: map['notifications_enabled'] is bool
+          ? map['notifications_enabled']
+          : map['notifications_enabled'] == 1,
+      categoryId: map['category_id']?.toString(),
+      pinned: map['pinned'] is bool ? map['pinned'] : map['pinned'] == 1,
       notificationType: map['notification_type'] ?? 0,
       customMsgText: map['custom_msg_text'],
       scheduledTime: map['scheduled_time'],
       sharableId: map['sharable_id'],
-      createdAt: DateTime.parse(map['created_at']),
+      routinesGenerated: map['routines_generated'] ?? 0,
+      freeRoutinesGenerated: map['free_routines_generated'] ?? 0,
+      createdAt: DateTime.parse(map['created_at'] ?? DateTime.now().toIso8601String()),
     );
   }
 
+  static List<TrackerField> _parseSchemaSafely(dynamic rawSchema) {
+    if (rawSchema == null) return [];
+    try {
+      dynamic decoded = rawSchema;
+      if (rawSchema is String) {
+        decoded = jsonDecode(rawSchema);
+      }
+      
+      if (decoded is Map && decoded.containsKey('data_points')) {
+        final List<dynamic> schemaData = decoded['data_points'] ?? [];
+        return schemaData.map((f) {
+          final Map<String, dynamic> map = f is Map ? Map<String, dynamic>.from(f) : {};
+          return TrackerField(
+            id: (map['id'] ?? map['label']?.toLowerCase().replaceAll(' ', '_') ?? map['task']?.toLowerCase().replaceAll(' ', '_') ?? '').toString(),
+            label: (map['label'] ?? map['task'] ?? map['name'] ?? 'Field').toString(),
+            type: _mapLegacyType((map['data_type'] ?? map['type']).toString()),
+            unit: map['unit']?.toString(),
+          );
+        }).toList();
+      } else if (decoded is List) {
+        return decoded.map((f) {
+          final Map<String, dynamic> map = f is Map ? Map<String, dynamic>.from(f) : {};
+          return TrackerField.fromMap(map);
+        }).toList();
+      }
+    } catch (_) {
+      // Fallback
+    }
+    return [];
+  }
+
+  static TrackerFieldType _mapLegacyType(String? legacyType) {
+    final t = legacyType?.toLowerCase() ?? '';
+    switch (t) {
+      case 'number':
+      case 'integer':
+      case 'decimal':
+        return TrackerFieldType.number;
+      case 'boolean':
+      case 'bool':
+      case 'yes/no':
+        return TrackerFieldType.boolean;
+      case 'slider':
+      case 'scale':
+        return TrackerFieldType.slider;
+      case 'duration':
+      case 'time':
+      case 'timer':
+        return TrackerFieldType.duration;
+      case 'photo':
+      case 'image':
+        return TrackerFieldType.photo;
+      case 'list':
+      case 'select':
+      case 'options':
+        return TrackerFieldType.list;
+      case 'location':
+        return TrackerFieldType.location;
+      default:
+        return TrackerFieldType.text;
+    }
+  }
+
+  /// Maps to local SQLite columns
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'name': name,
       'description': description,
-      'schema': schema,
+      'schema': jsonEncode(fields.map((f) => f.toMap()).toList()),
       'notification_routine': notificationRoutine,
       'notifications_enabled': notificationsEnabled ? 1 : 0,
       'category_id': categoryId,
@@ -93,38 +266,151 @@ class Tracker {
       'custom_msg_text': customMsgText,
       'scheduled_time': scheduledTime,
       'sharable_id': sharableId,
+      'routines_generated': routinesGenerated,
+      'free_routines_generated': freeRoutinesGenerated,
       'created_at': createdAt.toIso8601String(),
     };
+  }
+
+  /// Maps to Supabase cloud columns
+  Map<String, dynamic> toCloudMap(String userId) {
+    return {
+      'id': id,
+      'user_id': userId,
+      'title': name,
+      'category_id': categoryId,
+      'ai_schema': fields.map((f) => f.toMap()).toList(),
+      'free_routines_generated': freeRoutinesGenerated,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  Tracker copyWith({
+    String? id,
+    String? name,
+    String? description,
+    List<TrackerField>? fields,
+    String? notificationRoutine,
+    bool? notificationsEnabled,
+    String? categoryId,
+    bool? pinned,
+    int? notificationType,
+    String? customMsgText,
+    String? scheduledTime,
+    String? sharableId,
+    int? routinesGenerated,
+    int? freeRoutinesGenerated,
+    DateTime? createdAt,
+  }) {
+    return Tracker(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      fields: fields ?? this.fields,
+      notificationRoutine: notificationRoutine ?? this.notificationRoutine,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      categoryId: categoryId ?? this.categoryId,
+      pinned: pinned ?? this.pinned,
+      notificationType: notificationType ?? this.notificationType,
+      customMsgText: customMsgText ?? this.customMsgText,
+      scheduledTime: scheduledTime ?? this.scheduledTime,
+      sharableId: sharableId ?? this.sharableId,
+      routinesGenerated: routinesGenerated ?? this.routinesGenerated,
+      freeRoutinesGenerated: freeRoutinesGenerated ?? this.freeRoutinesGenerated,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  /// Reads from Supabase cloud map
+  factory Tracker.fromCloudMap(Map<String, dynamic> map) {
+    return Tracker(
+      id: (map['id'] ?? const Uuid().v4()).toString(),
+      name: (map['title'] ?? map['name'] ?? 'Unnamed Tracker').toString(),
+      description: (map['description'] ?? '').toString(),
+      fields: _parseSchemaSafely(map['ai_schema']),
+      notificationRoutine: map['notification_routine']?.toString(),
+      notificationsEnabled: false,
+      categoryId: map['category_id']?.toString(),
+      pinned: false,
+      freeRoutinesGenerated: map['free_routines_generated'] ?? 0,
+      createdAt: DateTime.parse(
+          map['created_at'] ?? DateTime.now().toIso8601String()),
+    );
   }
 }
 
 class Entry {
   final String id;
   final String trackerId;
-  final String data;
+  final Map<String, dynamic> values; 
   final DateTime createdAt;
 
   Entry({
     required this.id,
     required this.trackerId,
-    required this.data,
+    required this.values,
     required this.createdAt,
   });
 
+  /// Reads from local SQLite map
   factory Entry.fromMap(Map<String, dynamic> map) {
+    Map<String, dynamic> parsedValues = {};
+    final rawData = map['data'];
+    try {
+      if (rawData is String) {
+        parsedValues = jsonDecode(rawData);
+      } else if (rawData is Map) {
+        parsedValues = Map<String, dynamic>.from(rawData);
+      }
+    } catch (_) {}
+
     return Entry(
       id: map['id'],
       trackerId: map['tracker_id'],
-      data: map['data'],
+      values: parsedValues,
       createdAt: DateTime.parse(map['created_at']),
     );
   }
 
+  /// Reads from Supabase tracker_logs cloud map (entry_data JSONB, log_date)
+  factory Entry.fromCloudMap(Map<String, dynamic> map) {
+    Map<String, dynamic> parsedValues = {};
+    final rawData = map['entry_data'];
+    try {
+      if (rawData is Map) {
+        parsedValues = Map<String, dynamic>.from(rawData);
+      } else if (rawData is String) {
+        parsedValues = jsonDecode(rawData);
+      }
+    } catch (_) {}
+
+    return Entry(
+      id: (map['id'] ?? const Uuid().v4()).toString(),
+      trackerId: (map['tracker_id'] ?? '').toString(),
+      values: parsedValues,
+      createdAt: DateTime.parse(
+          map['created_at'] ?? DateTime.now().toIso8601String()),
+    );
+  }
+
+  /// Maps to local SQLite columns
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'tracker_id': trackerId,
-      'data': data,
+      'data': jsonEncode(values),
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  /// Maps to Supabase tracker_logs cloud columns
+  Map<String, dynamic> toCloudMap(String userId) {
+    return {
+      'id': id,
+      'tracker_id': trackerId,
+      'user_id': userId,
+      'log_date': createdAt.toIso8601String().substring(0, 10),
+      'entry_data': values,
       'created_at': createdAt.toIso8601String(),
     };
   }

@@ -3,13 +3,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:uuid/uuid.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/database_service.dart';
 import '../models/models.dart';
+import '../models/user_profile.dart';
 import '../services/notification_service.dart';
 import '../services/telemetry_service.dart';
+import '../services/sync_engine.dart';
+import '../services/monetization_service.dart';
 
 class AppState extends ChangeNotifier {
   final DatabaseService _db = DatabaseService.instance;
+  final SyncEngine _syncEngine = SyncEngine();
 
   List<Tracker> trackers = [];
   List<Category> categories = [];
@@ -17,64 +22,263 @@ class AppState extends ChangeNotifier {
   List<TrackerAnalysis> overallAnalyses = [];
   bool isLoading = true;
 
-  // Limits & Monetization
-  static const int maxTrackers = 3;
-
-  int bonusTrackers = 0;
-  int bonusAnalyses = 0;
-
-  int trackerLimitReached = 0;
-  int analysisLimitReached = 0;
-  int adsWatchedForBonus = 0;
-  int waitlistSignups = 0;
-  int abandonedAtLimit = 0;
-  int feedbackCount = 0;
-  bool hasJoinedWaitlist = false;
-
-  // New monetization fields
-  int customizeNotifClicked = 0;
-  int exportJsonClicked = 0;
+  // Monetization Proxy (New Architecture)
+  bool get isPro => _profile?.isPro ?? false;
+  static int get maxTrackersFree => MonetizationService.maxFreeTrackers;
+  
+  // Settings & Telemetry (General State)
   bool notificationsEnabled = true;
   int failedDeliveries = 0;
-  String userTier = 'free'; // 'free', 'advanced', 'pro'
- 
-   // Add this variable to track specific feature bypasses
-   Map<String, int> adsWatchedByFeature = {
-     'extra_tracker_slot': 0,
-     'custom_notification': 0,
-     'ai_analysis_bypass': 0,
-   };
+  int waitlistSignups = 0;
+  bool hasJoinedWaitlist = false;
+  int abandonedAtLimit = 0;
+  int feedbackCount = 0;
+  int customizeNotifClicked = 0;
+  int exportJsonClicked = 0;
+  
+  // High-intent tracking
+  Map<String, int> adsWatchedByFeature = {
+    'extra_tracker_slot': 0,
+    'custom_notification': 0,
+    'ai_analysis_bypass': 0,
+  };
 
-  Future<List<Entry>> getEntriesForTracker(String trackerId) async {
+  // Legacy compatibility / Proxies
+  int get bonusTrackers => 0; // Legacy
+  int get freeAnalysesUsed => _profile?.freeAnalysesUsed ?? 0;
+  String get userTier => isPro ? 'pro' : 'free';
+  int get adsWatchedForBonus => 0; // Legacy
+
+  // Analysis checks now proxy to MonetizationService
+  bool get canGenerateAnalysis {
+    if (isPro) return true;
+    final bonus = MonetizationService.instance.bonusAnalyses;
+    return (freeAnalysesUsed - bonus) < MonetizationService.maxFreeAnalysesPerMonth;
+  }
+
+  bool canGenerateRoutine(Tracker tracker) {
+    if (isPro) return true;
+    // Free tier: 2 routines per tracker
+    return tracker.freeRoutinesGenerated < 2;
+  }
+
+  Future<List<Entry>> getEntries(String trackerId) async {
     return await _db.getEntries(trackerId);
   }
 
-  // Settings
+  Future<List<Entry>> getEntriesSorted({
+    required String trackerId,
+    required String fieldId,
+    bool ascending = false,
+  }) async {
+    return await _db.getEntriesSorted(
+      trackerId: trackerId,
+      fieldId: fieldId,
+      ascending: ascending,
+    );
+  }
+
+  // Profile & Auth
+  UserProfile? _profile;
+  UserProfile? get profile => _profile;
+  bool get isAuthenticated => Supabase.instance.client.auth.currentUser != null;
+
+  // Settings & Profile (Legacy/Local)
   String _activeTheme = 'system';
   DateTime? _lastAnalysisTime;
-  String userName =
-      'User'; // Retained as it's used elsewhere and not explicitly removed from the class, only from the initial declaration in the diff.
-  String userAvatar = 'assets/images/avatars/avatar_1.png';
+  String _userNameFallback = 'Guest User';
+  String userAvatar = 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
   String userStatus = 'Data Enthusiast';
-  String defaultProvider = 'google';
-  String defaultModel = 'gemini-3.1-pro-preview';
 
-  // API Keys
-  Map<String, String> apiKeys = {
-    'google': '',
-    'openai': '',
-    'grok': '',
-    'openrouter': '',
-  };
+  String getDisplayName() {
+    // Display name is the user-chosen in-app identity — always checked first
+    if (_profile?.displayName != null && _profile!.displayName!.isNotEmpty) {
+      return _profile!.displayName!;
+    }
+    if (_profile?.fullName != null && _profile!.fullName!.isNotEmpty) {
+      return _profile!.fullName!;
+    }
+    if (_userNameFallback.isNotEmpty && _userNameFallback != 'Guest User') {
+      return _userNameFallback;
+    }
+    return 'Guest';
+  }
+
+  // profile getter is already defined at line 56
+
+  // Monetization checks are now performed via MonetizationService.instance.canAccessFeature(...)
 
   AppState() {
     _init();
   }
 
   Future<void> _init() async {
+    // Priority 1: Auth State Listener (Solves 'Login Data Void')
+    Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
+      final AuthChangeEvent event = data.event;
+      if (event == AuthChangeEvent.signedIn) {
+        final user = Supabase.instance.client.auth.currentUser;
+        developer.log('AUTH: User signed in (${user?.id}). Starting sync...', name: 'AppState');
+
+        if (user != null) {
+          // Step 1: Push any offline (orphaned) local trackers UP to the cloud,
+          // claiming them under this user's account BEFORE we pull down.
+          await _syncEngine.executeUpgrade(user.id);
+
+          // Step 2: Merge cloud data into local SQLite (no wipe).
+          await _syncEngine.pullCloudToLocal();
+
+          // Step 3: Fetch the latest Profile / Pro Status
+          await fetchUserProfile(user.id);
+        }
+
+        // Step 4: Rebuild UI with fresh local SQLite data
+        await fetchData();
+        notifyListeners();
+      }
+    });
+
+    await _initializeAuth();
     await loadSettings();
     await fetchData();
   }
+
+
+  Future<void> _initializeAuth() async {
+    try {
+      final session = Supabase.instance.client.auth.currentSession;
+      if (session == null) {
+        developer.log('No session found. Signing in anonymously...', name: 'Auth');
+        await Supabase.instance.client.auth.signInAnonymously();
+      }
+
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) {
+        developer.log('User ID: ${user.id}', name: 'Auth');
+        await fetchUserProfile(user.id);
+      }
+    } catch (e) {
+      developer.log('Auth initialization failed: $e', name: 'Auth');
+    }
+  }
+
+  Future<void> fetchUserProfile(String userId) async {
+    try {
+      final response = await Supabase.instance.client
+          .from('profiles')
+          .select()
+          .eq('id', userId)
+          .maybeSingle();
+
+      if (response != null) {
+        final prefs = await SharedPreferences.getInstance();
+        final wasProLastSession = prefs.getBool('was_pro_last_session') ?? false;
+        
+        _profile = UserProfile.fromJson(response);
+        final currentIsPro = _profile?.isPro ?? false;
+        
+        // Pro-Tier Streak System
+        if (currentIsPro) {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
+          
+          int newStreak = _profile!.streakCount;
+          DateTime? lastActive = _profile!.lastActiveDate;
+          bool needsUpdate = false;
+          
+          if (lastActive != null) {
+            final lastDate = DateTime(lastActive.year, lastActive.month, lastActive.day);
+            final diff = today.difference(lastDate).inDays;
+            
+            if (diff == 1) {
+              newStreak += 1;
+              needsUpdate = true;
+            } else if (diff > 1) {
+              newStreak = 0;
+              needsUpdate = true;
+            }
+          } else {
+            // First time active tracking for streak
+            newStreak = 0;
+            needsUpdate = true;
+          }
+          
+          if (needsUpdate || lastActive == null || today.difference(DateTime(lastActive.year, lastActive.month, lastActive.day)).inDays != 0) {
+             await Supabase.instance.client.from('profiles').update({
+               'streak_count': newStreak,
+               'last_active_date': now.toIso8601String(),
+             }).eq('id', userId);
+             
+             // Re-fetch profile to have the updated standard data
+             final updatedResponse = await Supabase.instance.client
+                .from('profiles')
+                .select()
+                .eq('id', userId)
+                .maybeSingle();
+             if (updatedResponse != null) {
+               _profile = UserProfile.fromJson(updatedResponse);
+             }
+          }
+        }
+        
+        // Register Pro status in centralized MonetizationService
+        MonetizationService.instance.updateProStatus(currentIsPro, _profile?.freeAnalysesUsed ?? 0);
+        
+        // 1. Detect Downgrade (Cloud check)
+        if (wasProLastSession && !currentIsPro) {
+          developer.log('SYNC: Downgrade detected. Rescuing data for offline use...', name: 'SyncEngine');
+          isLoading = true;
+          notifyListeners();
+          
+          await _syncEngine.pullCloudToLocal();
+          
+          isLoading = false;
+          developer.log('SYNC: Rescue complete.', name: 'SyncEngine');
+        }
+
+        // 2. Configure Database Source
+        if (currentIsPro) {
+          DatabaseService.instance.useSupabase();
+        } else {
+          DatabaseService.instance.useLocal();
+        }
+
+        // 3. Update persistent state
+        await prefs.setBool('was_pro_last_session', currentIsPro);
+        await prefs.setBool('isPro', currentIsPro); // Legacy support
+        
+        await fetchData();
+
+        // 4. Automatic Upgrade Migration (Local -> Cloud)
+        if (currentIsPro) {
+          final migrationKey = 'migration_done_$userId';
+          final isMigrationDone = prefs.getBool(migrationKey) ?? false;
+          
+          if (!isMigrationDone) {
+            developer.log('SYNC: New Pro user. Triggering upgrade migration...', name: 'SyncEngine');
+            try {
+              final success = await _syncEngine.executeUpgrade(userId);
+              if (success) {
+                await prefs.setBool(migrationKey, true);
+                developer.log('SYNC: Upgrade migration successful.', name: 'SyncEngine');
+                await fetchData(); // Refresh from Supabase
+              }
+            } catch (e) {
+              developer.log('SYNC ERROR (Auto-Upgrade): $e', name: 'SyncEngine');
+            }
+          }
+        }
+
+        notifyListeners();
+      } else {
+        developer.log('Profile not found, waiting for DB trigger to finish...', name: 'Auth');
+        // The PostgreSQL trigger should create it instantly via handle_new_user
+      }
+    } catch (e) {
+      developer.log('Fetch profile failed: $e', name: 'Auth');
+    }
+  }
+
 
   Future<void> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -84,25 +288,15 @@ class AppState extends ChangeNotifier {
     if (lastAnalysisRaw != null) {
       _lastAnalysisTime = DateTime.tryParse(lastAnalysisRaw);
     }
-    userName = prefs.getString('userName') ?? 'User';
+    _userNameFallback = prefs.getString('userName') ?? 'Guest User';
     userAvatar =
-        prefs.getString('userAvatar') ?? 'assets/images/avatars/avatar_1.png';
+        prefs.getString('userAvatar') ?? 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
     userStatus = prefs.getString('userStatus') ?? 'Data Enthusiast';
-    defaultProvider = prefs.getString('defaultProvider') ?? 'google';
-    defaultModel = prefs.getString('defaultModel') ?? 'gemini-3.1-pro-preview';
 
-    apiKeys['google'] = prefs.getString('geminiApiKey') ?? '';
-    apiKeys['openai'] = prefs.getString('openaiApiKey') ?? '';
-    apiKeys['grok'] = prefs.getString('grokApiKey') ?? '';
-    apiKeys['openrouter'] = prefs.getString('openrouterApiKey') ?? '';
-
-    bonusTrackers = prefs.getInt('bonusTrackers') ?? 0;
-    bonusAnalyses = prefs.getInt('bonusAnalyses') ?? 0;
-    trackerLimitReached = prefs.getInt('trackerLimitReached') ?? 0;
-    analysisLimitReached = prefs.getInt('analysisLimitReached') ?? 0;
-    adsWatchedForBonus = prefs.getInt('adsWatchedForBonus') ?? 0;
+    notificationsEnabled = prefs.getBool('notificationsEnabled') ?? true;
+    failedDeliveries = prefs.getInt('failedDeliveries') ?? 0;
     waitlistSignups = prefs.getInt('waitlistSignups') ?? 0;
-
+    
     final joinedStr = await _db.getMetadata('waitlist_joined');
     hasJoinedWaitlist = (joinedStr == 'true');
 
@@ -110,19 +304,6 @@ class AppState extends ChangeNotifier {
     feedbackCount = prefs.getInt('feedbackCount') ?? 0;
     customizeNotifClicked = prefs.getInt('customizeNotifClicked') ?? 0;
     exportJsonClicked = prefs.getInt('exportJsonClicked') ?? 0;
-    notificationsEnabled = prefs.getBool('notificationsEnabled') ?? true;
-    failedDeliveries = prefs.getInt('failedDeliveries') ?? 0;
-    userTier = prefs.getString('userTier') ?? 'free';
-
-    final adsRaw = prefs.getString('adsWatchedByFeature');
-    if (adsRaw != null) {
-      try {
-        final decoded = jsonDecode(adsRaw) as Map<String, dynamic>;
-        adsWatchedByFeature = decoded.map((k, v) => MapEntry(k, v as int));
-      } catch (e) {
-        developer.log('Error decoding adsWatchedByFeature: $e');
-      }
-    }
 
     notifyListeners();
   }
@@ -154,10 +335,33 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setUserTier(String tier) async {
-    userTier = tier;
+    // This is mostly for telemetry/local display as MonetizationService is the source of truth
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('userTier', tier);
     notifyListeners();
+  }
+
+  Future<void> toggleProStatus([bool? force]) async {
+    // Debug method used in settings
+    final newPro = force ?? !isPro;
+    if (_profile != null) {
+      final updated = UserProfile(
+        id: _profile!.id,
+        email: _profile!.email,
+        isPro: newPro,
+        freeAnalysesUsed: _profile!.freeAnalysesUsed,
+        lastAnalysisReset: _profile!.lastAnalysisReset,
+      );
+      _profile = updated;
+      MonetizationService.instance.updateProStatus(newPro, updated.freeAnalysesUsed);
+      
+      // Update persistent pro state
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('isPro', newPro);
+      await prefs.setBool('was_pro_last_session', newPro);
+      
+      notifyListeners();
+    }
   }
 
   Future<void> joinWaitlist(String email, String tier) async {
@@ -174,46 +378,90 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> updateProfile({
-    String? newUserName,
+    String? newDisplayName,
     String? newUserAvatar,
-    String? newUserStatus,
+    Map<String, dynamic>? newAvatarState,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    if (newUserName != null) {
-      userName = newUserName;
-      await prefs.setString('userName', userName);
+
+    // Update local fallback with display name
+    if (newDisplayName != null && newDisplayName.isNotEmpty) {
+      _userNameFallback = newDisplayName;
+      await prefs.setString('userName', _userNameFallback);
     }
+
     if (newUserAvatar != null) {
       userAvatar = newUserAvatar;
       await prefs.setString('userAvatar', userAvatar);
     }
-    if (newUserStatus != null) {
-      userStatus = newUserStatus;
-      await prefs.setString('userStatus', userStatus);
+
+    // Optimistically update in-memory profile for instant UI feedback
+    if (_profile != null) {
+      _profile = UserProfile(
+        id: _profile!.id,
+        email: _profile!.email,
+        displayName: newDisplayName ?? _profile!.displayName,
+        fullName: _profile!.fullName,
+        username: _profile!.username,
+        avatarUrl: newUserAvatar ?? _profile!.avatarUrl,
+        streakCount: _profile!.streakCount,
+        lastActiveDate: _profile!.lastActiveDate,
+        isPro: _profile!.isPro,
+        freeAnalysesUsed: _profile!.freeAnalysesUsed,
+        lastAnalysisReset: _profile!.lastAnalysisReset,
+        avatarState: newAvatarState ?? _profile!.avatarState,
+      );
     }
+
+    // Persist to cloud
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) {
+        final Map<String, dynamic> updates = {};
+        if (newDisplayName != null) updates['display_name'] = newDisplayName;
+        if (newUserAvatar != null) updates['avatar_url'] = newUserAvatar;
+        if (newAvatarState != null) updates['avatar_state'] = newAvatarState;
+
+        if (updates.isNotEmpty) {
+          await Supabase.instance.client
+              .from('profiles')
+              .update(updates)
+              .eq('id', user.id);
+
+          await fetchUserProfile(user.id);
+        }
+      }
+    } catch (e) {
+      developer.log('Cloud Profile Update Error: $e', name: 'Auth');
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  void resetState() {
+    trackers = [];
+    categories = [];
+    recentEntries = [];
+    overallAnalyses = [];
+    _profile = null;
+    waitlistSignups = 0;
+    abandonedAtLimit = 0;
+    feedbackCount = 0;
+    hasJoinedWaitlist = false;
+    _userNameFallback = 'Guest User';
+    userAvatar = 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
+    userStatus = 'Data Enthusiast';
+    notificationsEnabled = true;
+    adsWatchedByFeature = {
+      'extra_tracker_slot': 0,
+      'custom_notification': 0,
+      'ai_analysis_bypass': 0,
+    };
     notifyListeners();
   }
 
-  Future<void> updateSettings(String provider, String model) async {
-    final prefs = await SharedPreferences.getInstance();
-    defaultProvider = provider;
-    defaultModel = model;
-    await prefs.setString('defaultProvider', defaultProvider);
-    await prefs.setString('defaultModel', defaultModel);
-    notifyListeners();
-  }
-
-  Future<void> setApiKey(String provider, String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    apiKeys[provider] = key;
-
-    if (provider == 'google') await prefs.setString('geminiApiKey', key);
-    if (provider == 'openai') await prefs.setString('openaiApiKey', key);
-    if (provider == 'grok') await prefs.setString('grokApiKey', key);
-    if (provider == 'openrouter')
-      await prefs.setString('openrouterApiKey', key);
-
-    notifyListeners();
+  Future<void> clearLocalData() async {
+    await _db.clearAllData();
   }
 
   Future<void> fetchData() async {
@@ -227,6 +475,13 @@ class AppState extends ChangeNotifier {
 
     isLoading = false;
     notifyListeners();
+
+    // Background Cleanup for Pro Users
+    if (isPro) {
+      _syncEngine.syncDeletions().then((_) {
+        developer.log('SYNC: Background deletion sync completed.', name: 'AppState');
+      });
+    }
   }
 
   Future<void> saveAnalysisResult(Map<String, dynamic> analysisData) async {
@@ -240,22 +495,138 @@ class AppState extends ChangeNotifier {
     await fetchData();
   }
 
+  Future<void> consumeAnalysisToken() async {
+    if (isPro) return;
+    
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      final newVal = freeAnalysesUsed + 1;
+      await Supabase.instance.client.from('profiles').update({
+        'free_analyses_used': newVal,
+      }).eq('id', user.id);
+      await fetchUserProfile(user.id);
+    }
+  }
+
   Future<void> addTracker({
     required String name,
     required String description,
-    required String schema,
+    required List<TrackerField> fields,
     String? categoryId,
   }) async {
-    if (trackers.length >= maxTrackers + bonusTrackers) {
-      await NotificationService().triggerLimitReachedNotification();
-      throw Exception('MAX_TRACKERS_REACHED');
-    }
     await _db.addTracker(
       name: name,
       description: description,
-      schema: schema,
+      fields: fields,
       categoryId: categoryId,
     );
+    await fetchData();
+  }
+
+  /// Priority 5: Safe Append-to-State Pattern
+  /// Adds a daily entry and updates the local state immediately for reactivity.
+  Future<void> logDailyEntry(String trackerId, Map<String, dynamic> values, {DateTime? entryDate}) async {
+    try {
+      final entry = await _db.addEntry(trackerId, values, createdAt: entryDate);
+      
+      // Append to the local list immediately for UI reactivity (e.g., Profile Streak)
+      recentEntries.insert(0, entry);
+      // Keep only last 50 for performance
+      if (recentEntries.length > 50) {
+        recentEntries = recentEntries.sublist(0, 50);
+      }
+      
+      // Streak Sync Logic
+      if (_profile != null && isAuthenticated) {
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final lastActive = _profile!.lastActiveDate;
+        
+        bool needsStreakUpdate = false;
+        int newStreak = _profile!.streakCount;
+
+        if (lastActive == null) {
+          needsStreakUpdate = true;
+          newStreak = 1;
+        } else {
+          final lastDate = DateTime(lastActive.year, lastActive.month, lastActive.day);
+          final diff = today.difference(lastDate).inDays;
+          
+          if (diff == 1) {
+            needsStreakUpdate = true;
+            newStreak += 1;
+          } else if (diff > 1) {
+            needsStreakUpdate = true;
+            newStreak = 1;
+          } else if (diff == 0 && newStreak == 0) {
+             needsStreakUpdate = true;
+             newStreak = 1;
+          }
+        }
+        
+        if (needsStreakUpdate) {
+          final user = Supabase.instance.client.auth.currentUser;
+          if (user != null) {
+            // Async background update
+            Supabase.instance.client.from('profiles').update({
+               'streak_count': newStreak,
+               'last_active_date': now.toIso8601String(),
+            }).eq('id', user.id).then((_) {
+               // Re-fetch profile quietly
+               fetchUserProfile(user.id);
+            });
+            
+            // Instantly mutate local profile object for UI freshness
+            _profile = UserProfile(
+               id: _profile!.id,
+               email: _profile!.email,
+               displayName: _profile!.displayName,
+               fullName: _profile!.fullName,
+               username: _profile!.username,
+               avatarUrl: _profile!.avatarUrl,
+               streakCount: newStreak,
+               lastActiveDate: now,
+               isPro: _profile!.isPro,
+               freeAnalysesUsed: _profile!.freeAnalysesUsed,
+               lastAnalysisReset: _profile!.lastAnalysisReset,
+            );
+          }
+        }
+      }
+
+      notifyListeners();
+
+      // Log Telemetry Event
+      await TelemetryService().logEvent('daily_entry_logged', payload: {
+        'tracker_id': trackerId,
+        'entry_id': entry.id,
+      });
+
+    } catch (e) {
+      developer.log('SYNC ERROR (logDailyEntry): $e', name: 'AppState');
+      rethrow;
+    }
+  }
+
+  Future<void> incrementRoutineCount(Tracker tracker) async {
+    final updated = Tracker(
+      id: tracker.id,
+      name: tracker.name,
+      description: tracker.description,
+      fields: tracker.fields,
+      notificationRoutine: tracker.notificationRoutine,
+      notificationsEnabled: tracker.notificationsEnabled,
+      categoryId: tracker.categoryId,
+      pinned: tracker.pinned,
+      notificationType: tracker.notificationType,
+      customMsgText: tracker.customMsgText,
+      scheduledTime: tracker.scheduledTime,
+      sharableId: tracker.sharableId,
+      routinesGenerated: tracker.routinesGenerated,
+      freeRoutinesGenerated: tracker.freeRoutinesGenerated + 1,
+      createdAt: tracker.createdAt,
+    );
+    await _db.updateTracker(updated);
     await fetchData();
   }
 
@@ -264,7 +635,7 @@ class AppState extends ChangeNotifier {
       id: tracker.id,
       name: tracker.name,
       description: tracker.description,
-      schema: tracker.schema,
+      fields: tracker.fields,
       notificationRoutine: tracker.notificationRoutine,
       notificationsEnabled: tracker.notificationsEnabled,
       categoryId: tracker.categoryId,
@@ -275,11 +646,55 @@ class AppState extends ChangeNotifier {
     await fetchData();
   }
 
+  Future<void> toggleTrackerNotification(Tracker tracker, bool enabled) async {
+    final updated = Tracker(
+      id: tracker.id,
+      name: tracker.name,
+      description: tracker.description,
+      fields: tracker.fields,
+      notificationRoutine: tracker.notificationRoutine,
+      notificationsEnabled: enabled,
+      categoryId: tracker.categoryId,
+      pinned: tracker.pinned,
+      createdAt: tracker.createdAt,
+    );
+    await _db.updateTracker(updated);
+    await fetchData();
+    
+    // Sync with OS Notification system
+    if (enabled && tracker.notificationRoutine != null) {
+      await NotificationService().syncTrackerNotifications(updated);
+    } else {
+      await NotificationService().cancelTrackerNotifications(tracker.id);
+    }
+  }
+
+  Future<void> eraseAllSchedules() async {
+    for (final tracker in trackers) {
+      if (tracker.notificationRoutine != null || tracker.notificationsEnabled) {
+        final updated = Tracker(
+          id: tracker.id,
+          name: tracker.name,
+          description: tracker.description,
+          fields: tracker.fields,
+          notificationRoutine: null, // Wipe the routine
+          notificationsEnabled: false, // Turn off notifications
+          categoryId: tracker.categoryId,
+          pinned: tracker.pinned,
+          createdAt: tracker.createdAt,
+        );
+        await _db.updateTracker(updated);
+        await NotificationService().cancelTrackerNotifications(tracker.id);
+      }
+    }
+    await fetchData();
+  }
+
   Future<void> copyTracker(Tracker tracker) async {
     await _db.addTracker(
       name: '${tracker.name} (Copy)',
       description: tracker.description,
-      schema: tracker.schema,
+      fields: tracker.fields,
       categoryId: tracker.categoryId,
     );
     await fetchData();
@@ -323,6 +738,13 @@ class AppState extends ChangeNotifier {
   String get activeTheme => _activeTheme;
   DateTime? get lastAnalysisTime => _lastAnalysisTime;
 
+  Future<void> setTheme(String themeStr) async {
+    final prefs = await SharedPreferences.getInstance();
+    _activeTheme = themeStr;
+    await prefs.setString('theme', themeStr);
+    notifyListeners();
+  }
+
   Future<void> setLastAnalysisTime(DateTime? time) async {
     final prefs = await SharedPreferences.getInstance();
     _lastAnalysisTime = time;
@@ -334,86 +756,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> canPerformAnalysis() async {
-    if (userTier != 'free') return true;
-    if (bonusAnalyses > 0) return true;
-
-    if (_lastAnalysisTime != null) {
-      if (DateTime.now().difference(_lastAnalysisTime!).inDays < 3) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  Future<bool> consumeAnalysisToken() async {
-    if (userTier != 'free') return true;
-
-    final prefs = await SharedPreferences.getInstance();
-    bool freeSlotReady = true;
-
-    if (_lastAnalysisTime != null) {
-      if (DateTime.now().difference(_lastAnalysisTime!).inDays < 3) {
-        freeSlotReady = false;
-      }
-    }
-
-    if (freeSlotReady) {
-      // Consume free slot and start 3-day cooldown
-      final now = DateTime.now();
-      _lastAnalysisTime = now;
-      await prefs.setString('lastAnalysisTime', now.toIso8601String());
-
-      // Schedule the unlock notification
-      await NotificationService().scheduleAnalysisUnlockNotification(
-        now.add(const Duration(days: 3)),
-      );
-      notifyListeners();
-      return true;
-    } else if (bonusAnalyses > 0) {
-      // Consume bonus ad token
-      bonusAnalyses--;
-      await prefs.setInt('bonusAnalyses', bonusAnalyses);
-      notifyListeners();
-      return true;
-    }
-
-    return false;
-  }
 
   // Telemetry Mutators
-
-  Future<void> grantBonusTracker() async {
-    final prefs = await SharedPreferences.getInstance();
-    bonusTrackers++;
-    adsWatchedForBonus++;
-    await prefs.setInt('bonusTrackers', bonusTrackers);
-    await prefs.setInt('adsWatchedForBonus', adsWatchedForBonus);
-    notifyListeners();
-  }
-
-  Future<void> grantBonusAnalysis() async {
-    final prefs = await SharedPreferences.getInstance();
-    bonusAnalyses++;
-    adsWatchedForBonus++;
-    await prefs.setInt('bonusAnalyses', bonusAnalyses);
-    await prefs.setInt('adsWatchedForBonus', adsWatchedForBonus);
-    notifyListeners();
-  }
-
-  Future<void> incrementTrackerLimitReached() async {
-    final prefs = await SharedPreferences.getInstance();
-    trackerLimitReached++;
-    await prefs.setInt('trackerLimitReached', trackerLimitReached);
-    notifyListeners();
-  }
-
-  Future<void> incrementAnalysisLimitReached() async {
-    final prefs = await SharedPreferences.getInstance();
-    analysisLimitReached++;
-    await prefs.setInt('analysisLimitReached', analysisLimitReached);
-    notifyListeners();
-  }
 
   Future<void> incrementWaitlistSignups() async {
     final prefs = await SharedPreferences.getInstance();
@@ -429,14 +773,29 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  String getActiveApiKey() {
-    return apiKeys[defaultProvider] ?? '';
-  }
-
   Future<void> incrementFeedbackCount() async {
     final prefs = await SharedPreferences.getInstance();
     feedbackCount++;
     await prefs.setInt('feedbackCount', feedbackCount);
     notifyListeners();
+  }
+
+  // Monetization Proxies for UI compatibility
+  void grantBonusTracker() {
+    MonetizationService.instance.grantBonusTracker();
+    notifyListeners();
+  }
+
+  void grantBonusAnalysis() {
+    MonetizationService.instance.grantBonusAnalysis();
+    notifyListeners();
+  }
+
+  Future<void> incrementTrackerLimitReached() async {
+    await TelemetryService().logEvent('tracker_limit_reached');
+  }
+
+  Future<void> incrementAnalysisLimitReached() async {
+    await TelemetryService().logEvent('analysis_limit_reached');
   }
 }

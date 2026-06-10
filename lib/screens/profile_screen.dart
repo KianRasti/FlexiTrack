@@ -2,15 +2,21 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
-import '../widgets/limit_reached_modal.dart';
 import '../widgets/feedback_modal.dart';
-import '../services/telemetry_service.dart'; // Added Telemetry import
 import 'settings_screen.dart';
+import 'login_screen.dart';
+import 'subscription_page.dart';
+import '../services/auth_service.dart';
+import '../services/telemetry_service.dart';
+import '../models/user_profile.dart';
+import 'package:dice_bear/dice_bear.dart';
+import '../utils/avatar_assets.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({Key? key}) : super(key: key);
+  const ProfileScreen({super.key});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -18,36 +24,131 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isEditing = false;
-  late TextEditingController _nameController;
-  late TextEditingController _statusController;
+  late TextEditingController _displayNameController;
   late String _currentAvatar;
   late ImagePicker _picker;
 
-  final List<String> _defaultAvatars = [
-    "assets/images/avatars/avatar_1.png",
-    "assets/images/avatars/avatar_2.png",
-    "assets/images/avatars/avatar_3.png",
-    "assets/images/avatars/avatar_4.png",
-    "assets/images/avatars/avatar_5.png",
-    "assets/images/avatars/avatar_6.png",
-    "assets/images/avatars/avatar_7.png",
-    "assets/images/avatars/avatar_8.png",
-  ];
+  String _activeCategory = 'Hair & Hats'; 
+  Map<String, String> _avatarState = {
+    'seed': 'default',
+    'skinColor': 'edb98a',
+    'hairColor': '2c1b18',
+    'facialHairColor': '2c1b18',
+    'hatColor': '262e33',
+    'clothingColor': '65c9ff',
+    'accessoriesColor': '262e33',
+    'top': 'shortFlat',
+    'clothing': 'hoodie',
+    'accessories': 'blank',
+    'eyes': 'default',
+    'eyebrows': 'default',
+    'mouth': 'default',
+    'facialHair': 'blank',
+  };
 
   @override
   void initState() {
     super.initState();
     final appState = Provider.of<AppState>(context, listen: false);
-    _nameController = TextEditingController(text: appState.userName);
-    _statusController = TextEditingController(text: appState.userStatus);
+    final userProfile = appState.profile;
+    _displayNameController = TextEditingController(
+      text: userProfile?.displayName ?? appState.getDisplayName(),
+    );
     _currentAvatar = appState.userAvatar;
     _picker = ImagePicker();
+
+    // Load existing state or initialize with random seed
+    if (appState.profile?.avatarState != null && appState.profile!.avatarState!.isNotEmpty) {
+      _avatarState.addAll(Map<String, String>.from(appState.profile!.avatarState!));
+      
+      // Sanitize legacy invalid values
+      if (_avatarState['top'] == 'winterHat01') {
+        _avatarState['top'] = 'winterHat1';
+      }
+    } else {
+      // Random Initialization for new users
+      _avatarState['seed'] = DateTime.now().millisecondsSinceEpoch.toString();
+    }
+  }
+
+  DiceBearRequest get _currentDiceBearRequest {
+    return DiceBearRequest<DiceBearAvataaarsOptions>(
+      style: DiceBearStyle.avataaars,
+      coreOptions: DiceBearCoreOptions(
+        seed: _avatarState['seed'] ?? 'default',
+        backgroundColor: DiceBearCoreOptions.fromColor(Theme.of(context).colorScheme.primaryContainer),
+      ),
+      styleOptions: DiceBearAvataaarsOptions(
+        skinColor: [_avatarState['skinColor'] ?? 'edb98a'],
+        hairColor: [_avatarState['hairColor'] ?? '2c1b18'],
+        facialHairColor: [_avatarState['facialHairColor'] ?? '2c1b18'],
+        hatColor: [_avatarState['hatColor'] ?? '262e33'],
+        accessoriesColor: [_avatarState['accessoriesColor'] ?? '262e33'],
+        clothesColor: [_avatarState['clothingColor'] ?? '65c9ff'],
+        top: [_avatarState['top'] ?? 'shortFlat'],
+        clothing: [_avatarState['clothing'] ?? 'hoodie'],
+        accessories: (_avatarState['accessories'] ?? 'blank') == 'blank' ? [] : [_avatarState['accessories']!],
+        eyes: [_avatarState['eyes'] ?? 'default'],
+        eyebrows: [_avatarState['eyebrows'] ?? 'default'],
+        mouth: [_avatarState['mouth'] ?? 'default'],
+        facialHair: (_avatarState['facialHair'] ?? 'blank') == 'blank' ? [] : [_avatarState['facialHair']!],
+        accessoriesProbability: (_avatarState['accessories'] ?? 'blank') == 'blank' ? 0 : 100,
+        facialHairProbability: (_avatarState['facialHair'] ?? 'blank') == 'blank' ? 0 : 100,
+      ),
+    );
+  }
+
+  List<AvatarAsset> _getActiveList() {
+    switch (_activeCategory) {
+      case 'Hair & Hats': return AvatarLibrary.tops;
+      case 'Clothing': return AvatarLibrary.clothing;
+      case 'Accessories': return AvatarLibrary.accessories;
+      case 'Eyes': return AvatarLibrary.eyes;
+      case 'Eyebrows': return AvatarLibrary.eyebrows;
+      case 'Mouth': return AvatarLibrary.mouths;
+      case 'Facial Hair': return AvatarLibrary.facialHair;
+      default: return [];
+    }
+  }
+
+  String _getActiveStateKey() {
+    switch (_activeCategory) {
+      case 'Hair & Hats': return 'top';
+      case 'Clothing': return 'clothing';
+      case 'Accessories': return 'accessories';
+      case 'Eyes': return 'eyes';
+      case 'Eyebrows': return 'eyebrows';
+      case 'Mouth': return 'mouth';
+      case 'Facial Hair': return 'facialHair';
+      default: return 'top';
+    }
+  }
+
+  List<String>? _getActiveColorList() {
+    switch (_activeCategory) {
+      case 'Hair & Hats': return AvatarLibrary.hairColors; 
+      case 'Skin': return AvatarLibrary.skinColors;
+      case 'Clothing': return AvatarLibrary.clothingColors;
+      case 'Accessories': return AvatarLibrary.accessoriesColors;
+      case 'Facial Hair': return AvatarLibrary.facialHairColors;
+      default: return null;
+    }
+  }
+
+  String? _getActiveColorKey() {
+    switch (_activeCategory) {
+      case 'Hair & Hats': return 'hairColor';
+      case 'Skin': return 'skinColor';
+      case 'Clothing': return 'clothingColor';
+      case 'Accessories': return 'accessoriesColor';
+      case 'Facial Hair': return 'facialHairColor';
+      default: return null;
+    }
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _statusController.dispose();
+    _displayNameController.dispose();
     super.dispose();
   }
 
@@ -68,15 +169,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _handleSave(AppState appState) {
-    appState.updateProfile(
-      newUserName: _nameController.text,
-      newUserStatus: _statusController.text,
-      newUserAvatar: _currentAvatar,
+  void _handleSave(AppState appState, BuildContext context) {
+    final name = _displayNameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Display name cannot be empty.')),
+      );
+      return;
+    }
+    if (name.length > 30) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Display name must be 30 characters or fewer.')),
+      );
+      return;
+    }
+    // Build the final high-res 340x340 request
+    final saveRequest = DiceBearRequest<DiceBearAvataaarsOptions>(
+      style: DiceBearStyle.avataaars,
+      coreOptions: DiceBearCoreOptions(
+        seed: _avatarState['seed'] ?? 'default',
+        size: 340, // STRICT DIMENSION ENFORCEMENT
+      ),
+      styleOptions: _currentDiceBearRequest.styleOptions as DiceBearAvataaarsOptions?,
     );
-    setState(() {
-      _isEditing = false;
-    });
+
+    // Convert to PNG for Flutter compatibility
+    final String finalAvatarUrl = saveRequest.uri.toString().replaceAll('/svg', '/png');
+
+    appState.updateProfile(
+      newDisplayName: name,
+      newUserAvatar: finalAvatarUrl,
+      newAvatarState: _avatarState,
+    );
+    _currentAvatar = finalAvatarUrl; // Update local state for immediate feedback
+    setState(() => _isEditing = false);
   }
 
   int _calculateStreak(AppState appState) {
@@ -91,7 +217,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     DateTime yesterday = today.subtract(const Duration(days: 1));
 
     final uniqueDates = dates
-        .map((d) => '${d.year}-${d.month}-${d.day}')
+        .map((d) {
+          final localD = d.toLocal();
+          return '${localD.year}-${localD.month}-${localD.day}';
+        })
         .toSet();
 
     DateTime checkDate;
@@ -121,6 +250,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -134,6 +264,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
         ),
         actions: [
+          StreamBuilder<AuthState>(
+            stream: Supabase.instance.client.auth.onAuthStateChange,
+            builder: (context, snapshot) {
+              final session = snapshot.data?.session
+                  ?? Supabase.instance.client.auth.currentSession;
+              final isAnonymous = Supabase.instance.client.auth.currentUser?.isAnonymous ?? true;
+              if (session == null || isAnonymous) return const SizedBox.shrink();
+              return IconButton(
+                onPressed: () async {
+                  await TelemetryService().logEvent('sign_out_clicked');
+                  try {
+                    await AuthService().signOutUser(appState);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Logged out safely.')),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Logout failed: $e')),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.logout),
+                tooltip: 'Log Out',
+              );
+            },
+          ),
+          IconButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+            },
+            icon: Icon(
+              Icons.settings,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+            tooltip: 'Settings',
+          ),
           if (!_isEditing)
             IconButton(
               onPressed: () {
@@ -144,501 +317,580 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   builder: (context) => const FeedbackModal(),
                 );
               },
-              icon: const Icon(
+              icon: Icon(
                 Icons.feedback_outlined,
-                color: AppTheme.primary,
+                color: colors.primary,
               ),
               tooltip: 'Send Feedback',
             ),
-          TextButton(
-            onPressed: () {
-              if (_isEditing) {
-                _handleSave(appState);
-              } else {
-                setState(() => _isEditing = true);
-              }
-            },
-            child: Text(
-              _isEditing ? 'Save' : 'Edit',
-              style: const TextStyle(
-                color: AppTheme.primary,
-                fontWeight: FontWeight.bold,
+          if (_isEditing)
+            TextButton(
+              onPressed: () {
+                _handleSave(appState, context);
+              },
+              child: Text(
+                'Save',
+                style: TextStyle(
+                  color: colors.primary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        children: [
-          Column(
+      body: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: Supabase.instance.client
+            .from('profiles')
+            .stream(primaryKey: ['id'])
+            .eq('id', Supabase.instance.client.auth.currentUser?.id ?? ''),
+        builder: (context, snapshot) {
+          UserProfile? liveProfile;
+          if (snapshot.hasData && snapshot.data!.isNotEmpty) {
+            liveProfile = UserProfile.fromJson(snapshot.data!.first);
+          }
+          final displayProfile = liveProfile ?? appState.profile;
+
+          // Sync the controller if not actively editing so it matches live DB data
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!_isEditing && displayProfile != null) {
+              final liveDisplayName = displayProfile.displayName;
+              if (liveDisplayName != null && _displayNameController.text != liveDisplayName) {
+                _displayNameController.text = liveDisplayName;
+              }
+            }
+          });
+
+          return ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             children: [
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isDark ? Colors.grey[800]! : Colors.white,
-                    width: 4,
+              Column(
+                children: [
+                  Stack(
+                    children: [
+                      Container(
+                        width: 96,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isDark ? colors.primary.withValues(alpha: 0.5) : colors.primary.withValues(alpha: 0.3),
+                            width: 1, // Thin border
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: Container(
+                            color: isDark ? Colors.grey[800] : Colors.grey[200],
+                            child: _currentAvatar.startsWith('http')
+                                ? Image.network(_currentAvatar, fit: BoxFit.cover)
+                                : _currentAvatar.isNotEmpty && File(_currentAvatar).existsSync()
+                                    ? Image.file(File(_currentAvatar), fit: BoxFit.cover)
+                                    // THE FALLBACK: Generate default DiceBear if data is wiped
+                                    : Image.network('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340', fit: BoxFit.cover),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: GestureDetector(
+                          onTap: () {
+                            if (!_isEditing) {
+                              setState(() => _isEditing = true);
+                            } else {
+                              _pickCustomImage();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: colors.primary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.2),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.edit,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 16),
+
+                  if (_isEditing) ...[
+                    // Display Name field — only editable field
+                    TextField(
+                      controller: _displayNameController,
+                      textAlign: TextAlign.center,
+                      maxLength: 30,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Display Name',
+                        hintText: 'How you appear in the app',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        filled: true,
+                        fillColor: isDark ? colors.surfaceContainerLowest : Colors.white,
+                        counterText: '${_displayNameController.text.length}/30',
+                      ),
+                      onChanged: (_) => setState(() {}), // rebuild counter
+                    ),
+                    const SizedBox(height: 16),
+
+                    const Text(
+                      'Customize your avatar:',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // 1. The Live Preview Stage (Animated for smooth transitions)
+                    Center(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        child: _currentDiceBearRequest.toImage(
+                          key: ValueKey(_currentDiceBearRequest.uri.toString()), // Forces animation on change
+                          width: 150,
+                          height: 150,
+                          fit: BoxFit.contain,
+                          placeholderBuilder: (context) => const Center(child: CircularProgressIndicator()),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 2. The Category Dropdown
+                    DropdownButton<String>(
+                      value: _activeCategory,
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(value: 'Hair & Hats', child: Text('Hair & Hats')),
+                        DropdownMenuItem(value: 'Clothing', child: Text('Clothing')),
+                        DropdownMenuItem(value: 'Accessories', child: Text('Accessories')),
+                        DropdownMenuItem(value: 'Eyes', child: Text('Eyes')),
+                        DropdownMenuItem(value: 'Eyebrows', child: Text('Eyebrows')),
+                        DropdownMenuItem(value: 'Mouth', child: Text('Mouth')),
+                        DropdownMenuItem(value: 'Facial Hair', child: Text('Facial Hair')),
+                        DropdownMenuItem(value: 'Skin', child: Text('Skin')),
+                      ],
+                      onChanged: (val) => setState(() => _activeCategory = val!),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 3. The Horizontal Wheel (Visual Thumbnails)
+                    if (_activeCategory != 'Skin')
+                      SizedBox(
+                        height: 100,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: _getActiveList().length,
+                          itemBuilder: (context, index) {
+                            final asset = _getActiveList()[index];
+                            final String stateKey = _getActiveStateKey();
+                            final bool isSelected = _avatarState[stateKey] == asset.apiValue;
+
+                            // MINI AVATAR HACK: Show what the user would look like WITH THIS ITEM
+                            final previewRequest = DiceBearRequest<DiceBearAvataaarsOptions>(
+                              style: DiceBearStyle.avataaars,
+                              coreOptions: DiceBearCoreOptions(seed: _avatarState['seed'] ?? 'default'),
+                              styleOptions: DiceBearAvataaarsOptions(
+                                skinColor: [_avatarState['skinColor'] ?? 'edb98a'],
+                                hairColor: [_avatarState['hairColor'] ?? '2c1b18'],
+                                facialHairColor: [_avatarState['facialHairColor'] ?? '2c1b18'],
+                                hatColor: [_avatarState['hatColor'] ?? '262e33'],
+                                accessoriesColor: [_avatarState['accessoriesColor'] ?? '262e33'],
+                                clothesColor: [_avatarState['clothingColor'] ?? '65c9ff'],
+                                top: stateKey == 'top' ? [asset.apiValue] : [_avatarState['top'] ?? 'shortFlat'],
+                                clothing: stateKey == 'clothing' ? [asset.apiValue] : [_avatarState['clothing'] ?? 'hoodie'],
+                                accessories: stateKey == 'accessories'
+                                    ? (asset.apiValue == 'blank' ? [] : [asset.apiValue])
+                                    : ((_avatarState['accessories'] ?? 'blank') == 'blank' ? [] : [_avatarState['accessories']!]),
+                                eyes: stateKey == 'eyes' ? [asset.apiValue] : [_avatarState['eyes'] ?? 'default'],
+                                eyebrows: stateKey == 'eyebrows' ? [asset.apiValue] : [_avatarState['eyebrows'] ?? 'default'],
+                                mouth: stateKey == 'mouth' ? [asset.apiValue] : [_avatarState['mouth'] ?? 'default'],
+                                facialHair: stateKey == 'facialHair'
+                                    ? (asset.apiValue == 'blank' ? [] : [asset.apiValue])
+                                    : ((_avatarState['facialHair'] ?? 'blank') == 'blank' ? [] : [_avatarState['facialHair']!]),
+                                accessoriesProbability: stateKey == 'accessories'
+                                    ? (asset.apiValue == 'blank' ? 0 : 100)
+                                    : ((_avatarState['accessories'] ?? 'blank') == 'blank' ? 0 : 100),
+                                facialHairProbability: stateKey == 'facialHair'
+                                    ? (asset.apiValue == 'blank' ? 0 : 100)
+                                    : ((_avatarState['facialHair'] ?? 'blank') == 'blank' ? 0 : 100),
+                              ),
+                            );
+
+                            return GestureDetector(
+                              onTap: () {
+                                if (asset.isPremium && !appState.isPro) {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionPage()));
+                                  return;
+                                }
+                                setState(() => _avatarState[stateKey] = asset.apiValue);
+                              },
+                              child: Container(
+                                width: 90,
+                                margin: const EdgeInsets.only(right: 8),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? colors.primary.withValues(alpha: 0.1)
+                                      : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? colors.primary
+                                        : (asset.isPremium ? Colors.amber : Colors.transparent),
+                                    width: 2,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Stack(
+                                  children: [
+                                    Center(
+                                      child: previewRequest.toImage(width: 70, height: 70),
+                                    ),
+                                    if (asset.isPremium)
+                                      const Positioned(
+                                        top: 4,
+                                        right: 4,
+                                        child: Icon(Icons.star, color: Colors.amber, size: 14),
+                                      ),
+                                    Positioned(
+                                      bottom: 4,
+                                      left: 0,
+                                      right: 0,
+                                      child: Text(
+                                        asset.label,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(fontSize: 10),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+
+                    // 4. Slick Color Selector (Circular Swatches)
+                    if (_getActiveColorList() != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'Pick $_activeCategory Color:',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 45,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _getActiveColorList()!.length,
+                          itemBuilder: (context, cIndex) {
+                            final hex = _getActiveColorList()![cIndex];
+                            final colorKey = _getActiveColorKey()!;
+                            final isSelected = _avatarState[colorKey] == hex;
+                            return GestureDetector(
+                              onTap: () => setState(() => _avatarState[colorKey] = hex),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                width: 38,
+                                height: 38,
+                                margin: const EdgeInsets.only(right: 12),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(int.parse("0xFF$hex")),
+                                  border: Border.all(
+                                    color: isSelected ? colors.primary : Colors.white.withValues(alpha: 0.3),
+                                    width: isSelected ? 3 : 1,
+                                  ),
+                                  boxShadow: isSelected
+                                      ? [BoxShadow(color: colors.primary.withValues(alpha: 0.4), blurRadius: 8)]
+                                      : [],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: _pickCustomImage,
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('Choose Custom Photo'),
+                    ),
+                  ] else ...[
+                    Text(
+                      displayProfile?.displayName ?? appState.getDisplayName(),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    // Only display username text if properly signed in
+                    if (appState.isAuthenticated && !(Supabase.instance.client.auth.currentUser?.isAnonymous ?? true) && displayProfile?.username?.isNotEmpty == true) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '@${displayProfile?.username ?? ""}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
+                      ),
+                    ],
+                    if (!appState.isAuthenticated || (Supabase.instance.client.auth.currentUser?.isAnonymous ?? true)) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8.0),
+                        child: Text(
+                          'Guest Account',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: colors.primary,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const LoginScreen()),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Sign In to Sync Data'),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+
+              const SizedBox(height: 32),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      decoration: BoxDecoration(
+                        color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.list_alt,
+                            color: colors.primary,
+                            size: 32,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '$trackerCount',
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Active Trackers',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                              color: isDark ? Colors.grey[500] : Colors.grey[500],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      decoration: BoxDecoration(
+                        color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.local_fire_department,
+                            color: Colors.green,
+                            size: 32,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '$streak',
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Day Streak',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                              color: isDark ? Colors.grey[500] : Colors.grey[500],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 32),
+
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: appState.hasJoinedWaitlist
+                        ? [Colors.amber[700]!, Colors.orange[900]!]
+                        : [colors.primary, Colors.indigo],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
+                      color:
+                          (appState.hasJoinedWaitlist
+                                  ? Colors.orange
+                                  : colors.primary)
+                              .withValues(alpha: 0.3),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
                   ],
                 ),
-                child: ClipOval(
-                  child: Container(
-                    color: isDark ? Colors.grey[800] : Colors.grey[200],
-                    child: _currentAvatar.startsWith('assets/')
-                        ? Image.asset(_currentAvatar, fit: BoxFit.cover)
-                        : _currentAvatar.isNotEmpty &&
-                              File(_currentAvatar).existsSync()
-                        ? Image.file(File(_currentAvatar), fit: BoxFit.cover)
-                        : const Icon(
-                            Icons.person,
-                            size: 60,
-                            color: Colors.grey,
-                          ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              if (_isEditing) ...[
-                TextField(
-                  controller: _nameController,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Display Name',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: isDark ? AppTheme.surfaceDark : Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _statusController,
-                  textAlign: TextAlign.center,
-                  decoration: InputDecoration(
-                    labelText: 'Status',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: isDark ? AppTheme.surfaceDark : Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Or choose an avatar:',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: _defaultAvatars.map((url) {
-                    final selected = _currentAvatar == url;
-                    return GestureDetector(
-                      onTap: () => setState(() => _currentAvatar = url),
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: selected
-                                ? AppTheme.primary
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                          color: isDark ? Colors.grey[800] : Colors.grey[200],
-                        ),
-                        child: ClipOval(
-                          child: Image.asset(url, fit: BoxFit.cover),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: _pickCustomImage,
-                  icon: const Icon(Icons.photo_library),
-                  label: const Text('Choose Custom Photo'),
-                ),
-              ] else ...[
-                Text(
-                  appState.userName,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  appState.userStatus,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-              ],
-            ],
-          ),
-
-          const SizedBox(height: 32),
-
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppTheme.surfaceDark : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.list_alt,
-                        color: AppTheme.primary,
-                        size: 32,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$trackerCount',
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Active Trackers',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          color: isDark ? Colors.grey[500] : Colors.grey[500],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppTheme.surfaceDark : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.local_fire_department,
-                        color: Colors.green,
-                        size: 32,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$streak',
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Day Streak',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          color: isDark ? Colors.grey[500] : Colors.grey[500],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 32),
-
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: appState.hasJoinedWaitlist
-                    ? [Colors.amber[700]!, Colors.orange[900]!]
-                    : [AppTheme.primary, Colors.indigo],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      (appState.hasJoinedWaitlist
-                              ? Colors.orange
-                              : AppTheme.primary)
-                          .withOpacity(0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      appState.hasJoinedWaitlist
-                          ? Icons.auto_awesome
-                          : Icons.workspace_premium,
-                      color: Colors.yellow,
-                      size: 24,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      appState.hasJoinedWaitlist
-                          ? 'Founding Member Status'
-                          : 'PromptTrack Pro',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  appState.hasJoinedWaitlist
-                      ? 'Welcome to the inner circle! You have secured a 3-Month Royalty Reward for our upcoming Pro launch.'
-                      : 'Unlock cloud sync, unlimited AI analysis, and advanced data exports.',
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 16),
-                if (!appState.hasJoinedWaitlist)
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        showWaitlistInnerCircleModal(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppTheme.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    Row(
+                      children: [
+                        Icon(
+                          appState.isPro
+                              ? Icons.auto_awesome
+                              : Icons.workspace_premium,
+                          color: Colors.yellow,
+                          size: 24,
                         ),
-                        elevation: 0,
+                        const SizedBox(width: 8),
+                        Text(
+                          appState.isPro
+                              ? 'PromptTrack Pro Active'
+                              : 'PromptTrack Pro',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      appState.isPro
+                          ? 'You have full access to cloud sync, unlimited AI analysis, and all premium features.'
+                          : 'Unlock cloud sync, unlimited AI analysis, and unlimited active trackers.',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 16),
+                    if (!appState.isPro)
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const SubscriptionPage(),
+                              ),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: colors.primary,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            elevation: 0,
+                          ),
+                          child: const Text(
+                            'Upgrade to Pro',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      )
+                    else
+                      const Text(
+                        'PRO MEMBER SINCE 2024',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.2,
+                          fontSize: 12,
+                        ),
                       ),
-                      child: const Text(
-                        'Join the Founding Members',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  )
-                else
-                  const Text(
-                    'PRO STATUS: PENDING LAUNCH',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                      fontSize: 12,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-
-
-          Text(
-            'Account & Data',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black,
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          _buildActionItem(
-            icon: Icons.settings,
-            title: 'App Settings',
-            subtitle: 'API keys, models, preferences',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
-            isDark: isDark,
-          ),
-          const SizedBox(height: 12),
-          _buildActionItem(
-            icon: Icons.download,
-            title: 'Export Data',
-            subtitle: 'Download all trackers as JSON',
-            onTap: () {
-              appState.logHighIntentClick('export_json');
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Export functionality to be implemented'),
-                ),
-              );
-            },
-            isDark: isDark,
-          ),
-          const SizedBox(height: 12),
-          _buildActionItem(
-            icon: Icons.delete_forever,
-            title: 'Delete All Data',
-            subtitle: 'Clear database and reset app',
-            iconColor: Colors.red,
-            titleColor: Colors.red,
-            onTap: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Are you sure?'),
-                  content: const Text(
-                    'This will delete ALL data. It cannot be undone.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text(
-                        'Delete All',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
                   ],
                 ),
-              );
-              if (confirm == true) {
-                for (var t in appState.trackers) {
-                  await appState.deleteTracker(t.id);
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('All data deleted.')),
-                  );
-                }
-              }
-            },
-            isDark: isDark,
-          ),
-
-          const SizedBox(height: 64),
-        ],
-      ),
-    );
-  }
-
-  // FIXED: _buildActionItem is now correctly formed and isolated
-  Widget _buildActionItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    required bool isDark,
-    Color iconColor = Colors.grey,
-    Color? titleColor,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? AppTheme.surfaceDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey[800] : Colors.grey[100],
-                borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: iconColor),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color:
-                          titleColor ?? (isDark ? Colors.white : Colors.black),
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[500],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(
-              Icons.chevron_right,
-              color: isDark ? Colors.grey[600] : Colors.grey[400],
-            ),
-          ],
-        ),
+
+              const SizedBox(height: 64),
+            ],
+          );
+        },
       ),
     );
   }

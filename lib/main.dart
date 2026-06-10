@@ -17,9 +17,22 @@ import 'services/notification_service.dart';
 import 'services/database_service.dart';
 import 'screens/privacy_policy_screen.dart';
 import 'services/ad_service.dart';
+import 'package:workmanager/workmanager.dart';
+
+@pragma('vm:entry-point')
+void callbackDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    // A dummy task to satisfy any lingering job requests in Android OS.
+    return true;
+  });
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Clear any old/corrupt Workmanager jobs stuck in the OS.
+  Workmanager().initialize(callbackDispatcher);
+  Workmanager().cancelAll();
   
   // Initialize AdMob
   await MobileAds.instance.initialize();
@@ -28,7 +41,6 @@ void main() async {
     anonKey: Env.supabaseAnonKey,
   );
 
-  await TelemetryService().init();
   await NotificationService().init();
 
   runApp(
@@ -44,13 +56,21 @@ class PromptTrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'FlexiTrack',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
-      home: ShowCaseWidget(builder: (context) => const MainLayout()),
+    return Consumer<AppState>(
+      builder: (context, appState, child) {
+        ThemeMode themeMode = ThemeMode.system;
+        if (appState.activeTheme == 'light') themeMode = ThemeMode.light;
+        if (appState.activeTheme == 'dark') themeMode = ThemeMode.dark;
+
+        return MaterialApp(
+          title: 'FlexiTrack',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: themeMode,
+          home: ShowCaseWidget(builder: (context) => const MainLayout()),
+        );
+      },
     );
   }
 }
@@ -115,14 +135,15 @@ class _MainLayoutState extends State<MainLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    // If not manually checked or explicitly true, let it stay null/false
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    
     return Scaffold(
+      extendBody: true, // required for floating nav bar overlap
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
         key: _one,
-        description:
-            'Create your first Omni-Tracker. Describe anything to the AI.',
+        description: 'Create a new tracker or start an activity',
         child: FloatingActionButton(
           onPressed: () {
             Navigator.push(
@@ -132,8 +153,8 @@ class _MainLayoutState extends State<MainLayout> {
               ),
             );
           },
-          backgroundColor: AppTheme.primary,
-          foregroundColor: Colors.white,
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
           shape: const CircleBorder(),
           elevation: 8,
           child: const Icon(Icons.add, size: 28),
@@ -141,35 +162,31 @@ class _MainLayoutState extends State<MainLayout> {
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: BottomAppBar(
-        color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+        color: colors.surfaceContainerLowest,
         shape: const CircularNotchedRectangle(),
         notchMargin: 8.0,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: <Widget>[
-            _buildNavItem(Icons.list_alt, 'Trackers', 0),
+            _buildNavItem(Icons.list_alt, 'Trackers', 0, colors),
             Showcase(
               key: _two,
               description:
                   'This is your KITECH hub. Monitor your streaks and settings here.',
-              child: _buildNavItem(Icons.person, 'Profile', 1),
+              child: _buildNavItem(Icons.person, 'Profile', 1, colors),
             ),
             const SizedBox(width: 48), // Space for FAB
-            _buildNavItem(Icons.analytics, 'Analysis', 2),
-            _buildNavItem(Icons.settings, 'Settings', 3),
+            _buildNavItem(Icons.analytics, 'Analysis', 2, colors),
+            _buildNavItem(Icons.settings, 'Settings', 3, colors),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildNavItem(IconData icon, String label, int index) {
+  Widget _buildNavItem(IconData icon, String label, int index, AppThemeColors colors) {
     final isSelected = _selectedIndex == index;
-    final color = isSelected
-        ? AppTheme.primary
-        : (Theme.of(context).brightness == Brightness.dark
-              ? AppTheme.textMutedDark
-              : AppTheme.textMutedLight);
+    final color = isSelected ? colors.primary : colors.onSurfaceVariant;
 
     return InkWell(
       onTap: () => _onItemTapped(index),

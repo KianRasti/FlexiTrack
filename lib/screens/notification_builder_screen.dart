@@ -1,21 +1,20 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'subscription_page.dart';
 import 'package:provider/provider.dart';
 import 'package:showcaseview/showcaseview.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../models/models.dart';
 import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
+import '../models/models.dart';
 import '../utils/theme.dart';
+import '../widgets/limit_reached_modal.dart';
+import 'subscription_page.dart';
 
 class NotificationBuilderScreen extends StatefulWidget {
   final Tracker tracker;
 
-  const NotificationBuilderScreen({Key? key, required this.tracker})
-    : super(key: key);
+  const NotificationBuilderScreen({super.key, required this.tracker});
 
   @override
   State<NotificationBuilderScreen> createState() =>
@@ -24,71 +23,65 @@ class NotificationBuilderScreen extends StatefulWidget {
 
 class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
   final TextEditingController _promptController = TextEditingController();
-  final _exactAlarmKey = GlobalKey();
   bool _loading = false;
   Map<String, dynamic>? _generatedRoutine;
-  bool? _exactAlarmsGranted; // null = not checked yet
+  bool _notificationsEnabled = false;
+  bool? _exactAlarmsGranted;
+  final GlobalKey _exactAlarmKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _generatedRoutine = widget.tracker.notificationRoutine != null
-        ? jsonDecode(widget.tracker.notificationRoutine!)
-        : null;
-    _checkExactAlarmPermission();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final prefs = await SharedPreferences.getInstance();
-      final seen = prefs.getBool('tutorial_notif_seen') ?? false;
-      if (!seen) {
-        if (mounted) {
-          ShowCaseWidget.of(context).startShowCase([_exactAlarmKey]);
-          await prefs.setBool('tutorial_notif_seen', true);
-        }
-      }
-    });
+    _notificationsEnabled = widget.tracker.notificationsEnabled;
+    _checkPermissions();
+    if (widget.tracker.notificationRoutine != null) {
+      try {
+        _generatedRoutine = jsonDecode(widget.tracker.notificationRoutine!);
+      } catch (_) {}
+    }
   }
 
-  Future<void> _checkExactAlarmPermission() async {
+  Future<void> _checkPermissions() async {
     final granted = await NotificationService().canScheduleExactAlarms();
-    if (mounted) setState(() => _exactAlarmsGranted = granted);
+    if (mounted) {
+      setState(() {
+        _exactAlarmsGranted = granted;
+      });
+    }
   }
 
   Future<void> _generateRoutine() async {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty) return;
 
+    final appState = Provider.of<AppState>(context, listen: false);
+
+    // Check monetization limits (2 free per tracker)
+    if (!appState.canGenerateRoutine(widget.tracker)) {
+      if (mounted) {
+        showRoutineLimitModal(context, () {
+          // Callback after successful ad watch
+          _generateRoutine();
+        });
+      }
+      return;
+    }
+
     setState(() {
       _loading = true;
       _generatedRoutine = null;
     });
-
-    final appState = Provider.of<AppState>(context, listen: false);
-
-    // Ensure we have an API key for the selected provider
-    final apiKey = appState.getActiveApiKey();
-    if (apiKey == null || apiKey.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Please set an API key for ${appState.defaultProvider} in Settings.',
-          ),
-        ),
-      );
-      setState(() => _loading = false);
-      return;
-    }
 
     try {
       final result = await AIService.generateNotificationRoutine(
         prompt,
         widget.tracker.name,
         widget.tracker.description,
-        appState.defaultProvider,
-        appState.defaultModel,
-        apiKey,
+        appState.isPro,
       );
+
+      // Increment routine count (tracked per-tracker in DB)
+      await appState.incrementRoutineCount(widget.tracker);
 
       setState(() {
         _generatedRoutine = result;
@@ -105,7 +98,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
     }
   }
 
-  Future<void> _saveRoutine() async {
+  Future<void> _saveRoutine({bool popOnSave = true}) async {
     if (_generatedRoutine == null) return;
 
     setState(() => _loading = true);
@@ -116,16 +109,20 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
         id: widget.tracker.id,
         name: widget.tracker.name,
         description: widget.tracker.description,
-        schema: widget.tracker.schema,
+        fields: widget.tracker.fields,
         notificationRoutine: jsonEncode(_generatedRoutine),
         notificationsEnabled: true,
         categoryId: widget.tracker.categoryId,
         pinned: widget.tracker.pinned,
+        notificationType: widget.tracker.notificationType,
+        customMsgText: widget.tracker.customMsgText,
+        scheduledTime: widget.tracker.scheduledTime,
+        sharableId: widget.tracker.sharableId,
+        routinesGenerated: widget.tracker.routinesGenerated,
         createdAt: widget.tracker.createdAt,
       );
 
-      final isPro =
-          appState.userTier == 'pro' || appState.userTier == 'advanced';
+      final isPro = appState.isPro;
 
       await DatabaseService.instance.updateTracker(updatedTracker);
       final int count = await NotificationService().syncTrackerNotifications(
@@ -144,7 +141,12 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
           duration: const Duration(seconds: 3),
         ),
       );
-      Navigator.pop(context, true);
+      if (mounted) {
+        setState(() => _notificationsEnabled = true);
+      }
+      if (popOnSave) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -167,16 +169,20 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
         id: widget.tracker.id,
         name: widget.tracker.name,
         description: widget.tracker.description,
-        schema: widget.tracker.schema,
+        fields: widget.tracker.fields,
         notificationRoutine: widget.tracker.notificationRoutine,
         notificationsEnabled: false,
         categoryId: widget.tracker.categoryId,
         pinned: widget.tracker.pinned,
+        notificationType: widget.tracker.notificationType,
+        customMsgText: widget.tracker.customMsgText,
+        scheduledTime: widget.tracker.scheduledTime,
+        sharableId: widget.tracker.sharableId,
+        routinesGenerated: widget.tracker.routinesGenerated,
         createdAt: widget.tracker.createdAt,
       );
 
-      final isPro =
-          appState.userTier == 'pro' || appState.userTier == 'advanced';
+      final isPro = appState.isPro;
 
       await DatabaseService.instance.updateTracker(updatedTracker);
       await NotificationService().syncTrackerNotifications(
@@ -199,6 +205,55 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
     }
   }
 
+  void _toggleDay(int day) {
+    if (_generatedRoutine == null) return;
+    final List<dynamic>? scheduleList =
+        _generatedRoutine!['schedule'] as List<dynamic>?;
+    if (scheduleList == null) return;
+
+    bool isActiveAnywhere = false;
+    for (var entry in scheduleList) {
+      final slot = entry as Map<String, dynamic>;
+      List<int> days = ((slot['days'] as List<dynamic>?) ?? [])
+          .map((d) => (d as num).toInt())
+          .toList();
+      if (days.isEmpty || days.contains(day)) {
+        isActiveAnywhere = true;
+        break;
+      }
+    }
+
+    setState(() {
+      for (var entry in scheduleList) {
+        final slot = entry as Map<String, dynamic>;
+        List<int> days = ((slot['days'] as List<dynamic>?) ?? [])
+            .map((d) => (d as num).toInt())
+            .toList();
+
+        if (days.isEmpty) {
+          days = [1, 2, 3, 4, 5, 6, 7];
+        }
+
+        if (isActiveAnywhere) {
+          days.remove(day);
+        } else {
+          if (!days.contains(day)) {
+            days.add(day);
+          }
+        }
+
+        if (days.length == 7) {
+          days = [];
+        }
+
+        slot['days'] = days;
+      }
+    });
+
+    // Auto-save the schedule so it immediately affects alarms without closing the screen
+    _saveRoutine(popOnSave: false);
+  }
+
   String _dayLabel(int dartWeekday) {
     const names = {
       1: 'Mon',
@@ -212,9 +267,182 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
     return names[dartWeekday] ?? '?';
   }
 
+  Future<void> _editCustomMessage() async {
+    if (_generatedRoutine == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please generate a routine first.')),
+      );
+      return;
+    }
+
+    final currentMessage =
+        (_generatedRoutine!['message'] as String?) ?? 'Time to log your entry!';
+    final TextEditingController messageController = TextEditingController(
+      text: currentMessage,
+    );
+
+    final String? newMessage = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Notification Message'),
+          content: TextField(
+            controller: messageController,
+            maxLength: 40,
+            decoration: const InputDecoration(
+              hintText: 'Enter your custom ping...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context, messageController.text.trim());
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (newMessage != null && newMessage.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _generatedRoutine!['message'] = newMessage;
+      });
+      _saveRoutine(popOnSave: false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Custom message updated and alarms rescheduled.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _buildWeeklyScheduleView(
+    List<dynamic> scheduleList,
+    AppThemeColors colors,
+    bool isDark,
+  ) {
+    final Map<int, List<String>> dayToTimes = {
+      1: [],
+      2: [],
+      3: [],
+      4: [],
+      5: [],
+      6: [],
+      7: [],
+    };
+
+    for (var entry in scheduleList) {
+      final slot = entry as Map<String, dynamic>;
+      final int h = (slot['hour'] as num?)?.toInt() ?? 9;
+      final int m = (slot['minute'] as num?)?.toInt() ?? 0;
+      final String ampm = h >= 12 ? 'PM' : 'AM';
+      final int hour12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
+      final String timeStr = '$hour12:${m.toString().padLeft(2, '0')} $ampm';
+
+      List<int> days = ((slot['days'] as List<dynamic>?) ?? [])
+          .map((d) => (d as num).toInt())
+          .toList();
+      if (days.isEmpty) days = [1, 2, 3, 4, 5, 6, 7];
+
+      for (var d in days) {
+        if (dayToTimes.containsKey(d)) {
+          dayToTimes[d]!.add(timeStr);
+        }
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Weekly Schedule (Tap to toggle):',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [1, 2, 3, 4, 5, 6, 7].map((day) {
+                final times = dayToTimes[day]!;
+                final bool hasAlarms = times.isNotEmpty;
+                return Container(
+                  width: 60,
+                  margin: const EdgeInsets.only(right: 8),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        onTap: () => _toggleDay(day),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hasAlarms
+                                ? colors.primary.withValues(alpha: 0.1)
+                                : (isDark
+                                      ? Colors.grey[800]
+                                      : Colors.grey[200]),
+                            borderRadius: BorderRadius.circular(8),
+                            border: hasAlarms
+                                ? Border.all(
+                                    color: colors.primary.withValues(
+                                      alpha: 0.3,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          child: Text(
+                            _dayLabel(day),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: hasAlarms ? colors.primary : Colors.grey,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (hasAlarms)
+                        ...times.map(
+                          (t) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              t,
+                              style: const TextStyle(fontSize: 11),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      else
+                        const Text('-', style: TextStyle(color: Colors.grey)),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRoutinePreview() {
     if (_generatedRoutine == null) return const SizedBox.shrink();
-
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // New AI format: {schedule: [{hour, minute, days}], display: '...', message: '...'}
@@ -229,18 +457,17 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
       margin: const EdgeInsets.only(top: 24),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+        color: colors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-        ),
+        border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+        boxShadow: isDark ? [] : colors.ambientShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.schedule, size: 20, color: AppTheme.primary),
+              Icon(Icons.schedule, size: 20, color: colors.primary),
               const SizedBox(width: 8),
               const Text(
                 'Generated Schedule',
@@ -253,18 +480,18 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: AppTheme.primary.withOpacity(0.1),
+              color: colors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               children: [
-                const Icon(Icons.repeat, size: 16, color: AppTheme.primary),
+                Icon(Icons.repeat, size: 16, color: colors.primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     displayLabel,
-                    style: const TextStyle(
-                      color: AppTheme.primary,
+                    style: TextStyle(
+                      color: colors.primary,
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
                     ),
@@ -275,32 +502,8 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
           ),
           // Individual time slots
           if (scheduleList != null && scheduleList.isNotEmpty)
-            ...scheduleList.map((e) {
-              final slot = e as Map<String, dynamic>;
-              final int h = (slot['hour'] as num?)?.toInt() ?? 9;
-              final int m = (slot['minute'] as num?)?.toInt() ?? 0;
-              final String ampm = h >= 12 ? 'PM' : 'AM';
-              final int hour12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
-              final String timeStr =
-                  '$hour12:${m.toString().padLeft(2, '0')} $ampm';
-              final List<dynamic> days = (slot['days'] as List<dynamic>?) ?? [];
-              final String daysStr = days.isEmpty
-                  ? 'Every day'
-                  : days.map((d) => _dayLabel((d as num).toInt())).join(', ');
-              return Padding(
-                padding: const EdgeInsets.only(top: 8.0),
-                child: Row(
-                  children: [
-                    const Icon(Icons.alarm, size: 16, color: Colors.grey),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$timeStr  ·  $daysStr',
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
+            _buildWeeklyScheduleView(scheduleList, colors, isDark),
+
           const Divider(height: 24),
           const Text(
             'Notification Message:',
@@ -322,7 +525,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
             child: ElevatedButton(
               onPressed: _loading ? null : _saveRoutine,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
+                backgroundColor: colors.primary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -340,18 +543,17 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppTheme.backgroundDark
-          : AppTheme.backgroundLight,
+      backgroundColor: colors.background,
       appBar: AppBar(
         title: const Text('Notification Builder'),
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
-          if (widget.tracker.notificationsEnabled)
+          if (_notificationsEnabled)
             IconButton(
               icon: const Icon(Icons.notifications_off, color: Colors.red),
               tooltip: 'Disable Notifications',
@@ -383,9 +585,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
               readOnly: _loading,
               decoration: InputDecoration(
                 filled: true,
-                fillColor: isDark
-                    ? AppTheme.surfaceDark
-                    : AppTheme.surfaceLight,
+                fillColor: colors.surfaceContainerLowest,
                 hintText: 'e.g., Remind me daily at 8:00 AM...',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -414,7 +614,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
                   style: const TextStyle(fontSize: 16, color: Colors.white),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
+                  backgroundColor: colors.primary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -430,7 +630,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.orange.withOpacity(0.15),
+                  color: Colors.orange.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.orange.shade400),
                 ),
@@ -454,10 +654,6 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
                 ),
               ),
 
-
-            const SizedBox(height: 8),
-
-
             const SizedBox(height: 32),
             const Divider(),
             const SizedBox(height: 24),
@@ -469,8 +665,9 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
   }
 
   Widget _buildProGateSection() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context);
-    final isPro = appState.userTier == 'pro' || appState.userTier == 'advanced';
+    final isPro = appState.isPro;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
@@ -495,21 +692,17 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+                color: colors.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                ),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.edit_notifications,
-                        color: AppTheme.primary,
-                      ),
+                      Icon(Icons.edit_notifications, color: colors.primary),
                       const SizedBox(width: 8),
                       Text(
                         'Custom Message',
@@ -543,12 +736,12 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
                             ),
                           );
                         } else {
-                          // Implement custom message editor
+                          _editCustomMessage();
                         }
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isPro
-                            ? AppTheme.primary
+                            ? colors.primary
                             : Colors.grey[800],
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),

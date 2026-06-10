@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../utils/theme.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
-import '../services/database_service.dart';
+import '../services/telemetry_service.dart';
 import 'schema_editor_screen.dart';
 import 'tracker_view_screen.dart';
 
@@ -24,6 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -73,8 +74,8 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color:
-                  (isDark ? AppTheme.backgroundDark : AppTheme.backgroundLight)
-                      .withOpacity(0.9),
+                  (isDark ? colors.background : colors.background)
+                      .withValues(alpha: 0.9),
               border: Border(
                 bottom: BorderSide(
                   color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
@@ -89,31 +90,31 @@ class _HomeScreenState extends State<HomeScreen> {
                     Row(
                       children: [
                         CircleAvatar(
-                          backgroundImage:
-                              appState.userAvatar.startsWith('assets/')
-                              ? AssetImage(appState.userAvatar) as ImageProvider
-                              : File(appState.userAvatar).existsSync()
-                              ? FileImage(File(appState.userAvatar))
-                                    as ImageProvider
-                              : AssetImage('assets/images/avatars/avatar_1.png')
-                                    as ImageProvider,
                           radius: 20,
+                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                          backgroundImage: appState.userAvatar.startsWith('http')
+                              ? NetworkImage(appState.userAvatar) as ImageProvider
+                              : File(appState.userAvatar).existsSync()
+                                  ? FileImage(File(appState.userAvatar)) as ImageProvider
+                                  // THE FALLBACK: Default DiceBear
+                                  : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
                         ),
                         const SizedBox(width: 12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Welcome back',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark
-                                    ? AppTheme.textMutedDark
-                                    : AppTheme.textMutedLight,
+                            if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
+                              Text(
+                                '@${appState.profile!.username}',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: isDark
+                                      ? colors.onSurfaceVariant
+                                      : colors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
                             Text(
-                              appState.userName,
+                              appState.getDisplayName(),
                               style: const TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -165,15 +166,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppTheme.primary, AppTheme.primaryDark],
+                    gradient: LinearGradient(
+                      colors: [colors.primary, colors.primary],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     borderRadius: BorderRadius.circular(20),
                     boxShadow: [
                       BoxShadow(
-                        color: AppTheme.primary.withOpacity(0.3),
+                        color: colors.primary.withValues(alpha: 0.3),
                         blurRadius: 10,
                         offset: const Offset(0, 4),
                       ),
@@ -235,7 +236,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               width: 8,
                               height: 64 * heightPercent,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(
+                                color: Colors.white.withValues(alpha: 
                                   count == 0
                                       ? 0.3
                                       : 0.8 + (count / maxEntries) * 0.2,
@@ -334,13 +335,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildCategoryChip(String id, String label, bool isActive) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     return Padding(
       padding: const EdgeInsets.only(right: 8.0),
       child: ChoiceChip(
         label: Text(label),
         selected: isActive,
         onSelected: (_) => setState(() => _activeCategory = id),
-        selectedColor: AppTheme.primary,
+        selectedColor: colors.primary,
         labelStyle: TextStyle(color: isActive ? Colors.white : null),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -357,6 +359,7 @@ class SwipeableTrackerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = Provider.of<AppState>(context, listen: false);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -380,7 +383,7 @@ class SwipeableTrackerCard extends StatelessWidget {
     }
 
     if (isDark) {
-      iconBg = iconBg.withOpacity(0.3);
+      iconBg = iconBg.withValues(alpha: 0.3);
     }
 
     final emojiStr = category?.emoji ?? '📊';
@@ -401,7 +404,10 @@ class SwipeableTrackerCard extends StatelessWidget {
         motion: const ScrollMotion(),
         children: [
           SlidableAction(
-            onPressed: (context) => appState.pinTracker(tracker),
+            onPressed: (context) {
+              appState.pinTracker(tracker);
+              TelemetryService().logEvent('track_pin_toggled', payload: {'pinned': !tracker.pinned});
+            },
             backgroundColor: Colors.blue,
             foregroundColor: Colors.white,
             icon: tracker.pinned ? Icons.push_pin_outlined : Icons.push_pin,
@@ -409,16 +415,10 @@ class SwipeableTrackerCard extends StatelessWidget {
           ),
           SlidableAction(
             onPressed: (context) {
-              DatabaseService.instance
-                  .addTracker(
-                    name: '${tracker.name} (Copy)',
-                    description: tracker.description,
-                    schema: tracker.schema,
-                    categoryId: tracker.categoryId,
-                  )
-                  .then((_) {
-                    appState.fetchData();
-                  });
+              appState.copyTracker(tracker);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Tracker copied!')),
+              );
             },
             backgroundColor: Colors.amber,
             foregroundColor: Colors.white,
@@ -432,6 +432,7 @@ class SwipeableTrackerCard extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (context) {
+              TelemetryService().logEvent('track_edit_started', payload: {'tracker_id': tracker.id});
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -446,6 +447,7 @@ class SwipeableTrackerCard extends StatelessWidget {
           ),
           SlidableAction(
             onPressed: (context) async {
+              TelemetryService().logEvent('track_delete_requested', payload: {'tracker_id': tracker.id});
               bool confirm = await showDialog(
                 context: context,
                 builder: (ctx) => AlertDialog(
@@ -470,6 +472,7 @@ class SwipeableTrackerCard extends StatelessWidget {
               );
               if (confirm == true) {
                 appState.deleteTracker(tracker.id);
+                TelemetryService().logEvent('track_deleted', payload: {'tracker_id': tracker.id});
               }
             },
             backgroundColor: Colors.red,
@@ -492,14 +495,14 @@ class SwipeableTrackerCard extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: isDark ? AppTheme.surfaceDark : AppTheme.surfaceLight,
+            color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 4,
                 offset: const Offset(0, 2),
               ),
@@ -549,10 +552,10 @@ class SwipeableTrackerCard extends StatelessWidget {
                                   ),
                                   if (tracker.pinned) ...[
                                     const SizedBox(width: 4),
-                                    const Icon(
+                                    Icon(
                                       Icons.push_pin,
                                       size: 14,
-                                      color: AppTheme.primary,
+                                      color: colors.primary,
                                     ),
                                   ],
                                 ],
@@ -643,7 +646,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                           height: 32 * (count / maxCount).clamp(0.1, 1.0),
                           decoration: BoxDecoration(
                             color: isToday
-                                ? AppTheme.primary.withOpacity(0.8)
+                                ? colors.primary.withValues(alpha: 0.8)
                                 : (isDark
                                       ? Colors.grey[800]
                                       : Colors.grey[300]),

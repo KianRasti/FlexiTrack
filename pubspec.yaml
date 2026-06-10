@@ -34,6 +34,10 @@ dependencies:
   supabase_flutter: ^2.4.0
   envied: ^0.5.4+1
   google_mobile_ads: ^7.0.0
+  google_fonts: ^8.0.2
+  connectivity_plus: ^6.0.0
+  google_sign_in: ^7.2.0
+  dice_bear: ^1.0.2
 
 dev_dependencies:
   flutter_test:
@@ -51,5 +55,3 @@ flutter_icons:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/images/avatars/

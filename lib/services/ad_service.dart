@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'dart:developer' as developer;
 
@@ -33,33 +34,42 @@ class AdService {
     );
   }
 
-  void showRewardedAd({required Function onRewardEarned, required Function onFailed}) {
+  Future<bool> showRewardedAd({
+    required Function onRewardEarned,
+    required Function onFailed,
+  }) async {
     if (!_isAdLoaded || _rewardedAd == null) {
       developer.log('Ad not ready yet.', name: 'AdMob');
       onFailed();
-      // Try to load again for next time
       loadRewardedAd();
-      return;
+      return false;
     }
+
+    final completer = Completer<bool>();
 
     _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _isAdLoaded = false;
-        loadRewardedAd(); // Instantly pre-load the next ad
+        loadRewardedAd();
+        if (!completer.isCompleted) completer.complete(false);
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
         _isAdLoaded = false;
         loadRewardedAd();
         onFailed();
+        if (!completer.isCompleted) completer.complete(false);
       },
     );
 
     _rewardedAd!.show(
       onUserEarnedReward: (AdWithoutView ad, RewardItem reward) {
         onRewardEarned();
+        if (!completer.isCompleted) completer.complete(true);
       },
     );
+
+    return completer.future;
   }
 }

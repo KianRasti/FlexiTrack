@@ -172,9 +172,11 @@ class NotificationService {
         List<int> days = ((slot['days'] as List<dynamic>?) ?? [])
             .map((d) => (d as num).toInt())
             .toList();
-        if (days.isEmpty) days = [1, 2, 3, 4, 5, 6, 7];
 
-        for (final int dartWeekday in days) {
+        final bool isDaily = days.isEmpty || days.length == 7;
+        final List<int> daysToLoop = isDaily ? [1] : days;
+
+        for (final int dartWeekday in daysToLoop) {
           if (scheduled >= 100) break;
 
           final int notifId = baseId + scheduled;
@@ -192,14 +194,20 @@ class NotificationService {
               minute,
             );
 
-            // Walk to next matching weekday that is in the future.
-            int guard = 0;
-            while (scheduledDate.weekday != dartWeekday ||
-                !scheduledDate.isAfter(now)) {
-              scheduledDate = scheduledDate.add(const Duration(days: 1));
-              if (++guard > 14) break;
+            if (isDaily) {
+              if (!scheduledDate.isAfter(now)) {
+                scheduledDate = scheduledDate.add(const Duration(days: 1));
+              }
+            } else {
+              // Walk to next matching weekday that is in the future.
+              int guard = 0;
+              while (scheduledDate.weekday != dartWeekday ||
+                  !scheduledDate.isAfter(now)) {
+                scheduledDate = scheduledDate.add(const Duration(days: 1));
+                if (++guard > 14) break;
+              }
+              if (guard > 14) continue;
             }
-            if (guard > 14) continue;
           } else {
             // Bulletproof UTC-Math fallback for the 1% unrecognized timezones
             final DateTime localNow = DateTime.now();
@@ -211,13 +219,19 @@ class NotificationService {
               minute,
             );
 
-            int guard = 0;
-            while (nextLocal.weekday != dartWeekday ||
-                !nextLocal.isAfter(localNow)) {
-              nextLocal = nextLocal.add(const Duration(days: 1));
-              if (++guard > 14) break;
+            if (isDaily) {
+              if (!nextLocal.isAfter(localNow)) {
+                nextLocal = nextLocal.add(const Duration(days: 1));
+              }
+            } else {
+              int guard = 0;
+              while (nextLocal.weekday != dartWeekday ||
+                  !nextLocal.isAfter(localNow)) {
+                nextLocal = nextLocal.add(const Duration(days: 1));
+                if (++guard > 14) break;
+              }
+              if (guard > 14) continue;
             }
-            if (guard > 14) continue;
 
             final DateTime nextUtc = nextLocal.toUtc();
             // Explicitly create TZDateTime in UTC
@@ -237,12 +251,14 @@ class NotificationService {
             scheduledDate: scheduledDate,
             notificationDetails: details,
             androidScheduleMode: mode,
-            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            matchDateTimeComponents: isDaily
+                ? DateTimeComponents.time
+                : DateTimeComponents.dayOfWeekAndTime,
             payload: jsonEncode({'tracker_id': tracker.id}),
           );
 
           developer.log(
-            'Alarm #$notifId (${_dayName(dartWeekday)} '
+            'Alarm #$notifId (${isDaily ? "Daily" : _dayName(dartWeekday)} '
             '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}) '
             'next: $scheduledDate (Fallback: $_usingUtcFallback)',
             name: 'Notif',
@@ -269,7 +285,10 @@ class NotificationService {
     for (int i = 0; i < 100; i++) {
       await _plugin.cancel(id: baseId + i);
     }
-    developer.log('Cancelled all alarms for tracker ID: $trackerId', name: 'Notif');
+    developer.log(
+      'Cancelled all alarms for tracker ID: $trackerId',
+      name: 'Notif',
+    );
   }
 
   // ─── DIAGNOSTIC: ONE-SHOT ALARM ─────────────────────────────────────────────

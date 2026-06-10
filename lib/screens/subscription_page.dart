@@ -2,139 +2,260 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
+import 'login_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../widgets/flexi_error_ui.dart';
+import '../services/sync_engine.dart';
+import '../services/telemetry_service.dart';
 
 class SubscriptionPage extends StatelessWidget {
   final String featureName;
 
-  const SubscriptionPage({Key? key, required this.featureName})
+  const SubscriptionPage({Key? key, this.featureName = 'Pro'})
     : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = context.watch<AppState>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Unlock Premium'), elevation: 0),
-      body: Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Icon(Icons.stars_rounded, size: 80, color: AppTheme.primary),
-            const SizedBox(height: 24),
-            Text(
-              '${featureName} is a Premium Feature',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Join the founding members waitlist to unlock personalized reminders, custom pings, and AI-powered life audits.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-            ),
-            const SizedBox(height: 48),
-            if (appState.hasJoinedWaitlist)
-              Column(
-                children: [
-                  const Icon(Icons.check_circle, color: Colors.green, size: 48),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'You are a Founding Member!',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: Colors.green,
+      appBar: AppBar(title: const Text('PromptTrack Pro'), elevation: 0),
+      body: SingleChildScrollView(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Icon(Icons.auto_awesome, size: 80, color: colors.primary),
+              const SizedBox(height: 24),
+              const Text(
+                'Unlock the Full Power of PromptTrack',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Get unlimited AI analysis, cloud sync across all devices, and advanced data insights.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, color: Colors.grey),
+              ),
+              const SizedBox(height: 40),
+              _buildFeatureRow(context, Icons.cloud_done, 'Cloud Sync', 'Access your data on any device instantly.'),
+              _buildFeatureRow(context, Icons.inventory_2, 'Unlimited Trackers', 'Create and manage as many trackers as you need.'),
+              _buildFeatureRow(context, Icons.psychology, 'Unlimited AI', 'No more ads or daily limits for AI analysis.'),
+              _buildFeatureRow(context, Icons.security, 'Secure Backup', 'Your data is safely stored in our encrypted cloud.'),
+              _buildFeatureRow(context, Icons.analytics, 'Advanced Insights', 'Unlock monthly trends and deep-dive audits.'),
+              const SizedBox(height: 48),
+              if (appState.isPro)
+                Column(
+                  children: [
+                    const Icon(Icons.verified, color: Colors.green, size: 48),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'You are a Pro Member!',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: Colors.green,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Back to App'),
+                    ),
+                  ],
+                )
+              else ...[
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Monthly Subscription',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            '\$7.99',
+                            style: TextStyle(
+                              fontSize: 36,
+                              fontWeight: FontWeight.bold,
+                              color: colors.primary,
+                            ),
+                          ),
+                          const Text(
+                            '/mo',
+                            style: TextStyle(fontSize: 16, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => _handleUpgrade(context, appState),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Back to App'),
-                  ),
-                ],
-              )
-            else
-              ElevatedButton(
-                onPressed: () => _showEmailDialog(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  child: const Text(
+                    'Upgrade to Pro Now',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                child: const Text(
-                  'Join the Founding Members',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Cancel anytime. Your local data will be migrated to the cloud.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
-              ),
-            if (!appState.hasJoinedWaitlist) ...[
-              const SizedBox(height: 16),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Maybe Later'),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  void _showEmailDialog(BuildContext context) {
-    final emailController = TextEditingController();
-    final appState = Provider.of<AppState>(context, listen: false);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Founding Member Waitlist'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Enter your email to get notified when Pro features unlock.',
+  Widget _buildFeatureRow(BuildContext context, IconData icon, String title, String desc) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24.0),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: emailController,
-              decoration: const InputDecoration(
-                hintText: 'email@example.com',
-                border: OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.emailAddress,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Icon(icon, color: colors.primary, size: 20),
           ),
-          ElevatedButton(
-            onPressed: () async {
-              final email = emailController.text.trim();
-              if (email.contains('@')) {
-                await appState.joinWaitlist(email, 'pro');
-                if (context.mounted) {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Welcome aboard, Founding Member!'),
-                    ),
-                  );
-                }
-              }
-            },
-            child: const Text('Join'),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(height: 2),
+                Text(desc, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+              ],
+            ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _handleUpgrade(BuildContext context, AppState appState) async {
+    await TelemetryService().logEvent('pro_upgrade_clicked');
+    final client = Supabase.instance.client;
+    if (client.auth.currentUser == null || client.auth.currentUser!.isAnonymous) {
+      if (!context.mounted) return;
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Account Required'),
+          content: const Text('To sync your data securely to the cloud, you must create a formal account first.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Create Account'),
+            ),
+          ],
+        ),
+      );
+
+      if (proceed == true && context.mounted) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+      }
+      return;
+    }
+
+    // 1. Show un-dismissible loading overlay
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => WillPopScope(
+        onWillPop: () async => false,
+        child: Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 24),
+                const Text(
+                  'Finalizing Subscription...',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Migrating your local data to the cloud securely. This may take a moment.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      // 2. Update Supabase profile
+      final userId = client.auth.currentUser!.id;
+      await client.from('profiles').update({'is_pro': true}).eq('id', userId);
+
+      // 3. Trigger manual sync to ensure it happens BEFORE closing the dialog
+      final syncEngine = SyncEngine();
+      final syncSuccess = await syncEngine.executeUpgrade(userId);
+
+      // 4. Refresh AppState
+      await appState.fetchUserProfile(userId);
+
+      if (context.mounted) {
+        Navigator.pop(context); // Close loading
+        
+        if (syncSuccess) {
+           ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Welcome to Pro! Data sync complete.'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        } else {
+          FlexiUI.showErrorSnackBar(context, message: 'Subscription active, but initial sync failed. Retrying in background.');
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context); // Close loading
+        FlexiUI.showErrorSnackBar(context, message: 'Upgrade failed: $e');
+      }
+    }
   }
 }

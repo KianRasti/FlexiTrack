@@ -44,20 +44,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   }
 
   Future<void> _fetchAndAnalyze(String range, {bool force = false}) async {
-    // Check key
     final appState = Provider.of<AppState>(context, listen: false);
-    final apiKey = appState.getActiveApiKey();
-
-    if (apiKey.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Please enter your \${appState.defaultProvider} API key in Settings first.',
-          ),
-        ),
-      );
-      return;
-    }
+    // No local API key check needed. Handled by Supabase Edge Function.
 
     setState(() {
       _loading = true;
@@ -77,14 +65,14 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         return;
       }
 
-      // Check analysis limits (3-day cooldown or ad tokens)
-      if (!await appState.canPerformAnalysis()) {
-        if (mounted) {
-          showAnalysisLimitModal(context);
-        }
+    // Check analysis limits (4 per month)
+    if (!appState.isPro) {
+      if (!appState.canGenerateAnalysis) {
+        if (mounted) showAnalysisLimitModal(context);
         setState(() => _loading = false);
         return;
       }
+    }
 
       // 1. Fetch trackers and entries
       final trackers = appState.trackers;
@@ -93,8 +81,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       final cutoffDate = DateTime.now().subtract(_getDurationForRange(range));
 
       for (var t in trackers) {
-        final entries = await appState.getEntriesForTracker(t.id);
-        final List<Entry> typedEntries = (entries as List).cast<Entry>();
+        final entries = await appState.getEntries(t.id);
+        final List<Entry> typedEntries = entries;
         final filtered = typedEntries
             .where((e) => e.createdAt.isAfter(cutoffDate))
             .toList();
@@ -104,6 +92,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       }
 
       if (trackerEntries.isEmpty) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -127,7 +116,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 .map(
                   (e) => {
                     'date': e.createdAt.toIso8601String(),
-                    ...(jsonDecode(e.data) as Map<String, dynamic>),
+                    ...e.values,
                   },
                 )
                 .toList(),
@@ -141,9 +130,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       final result = await AIService.generateAnalysis(
         activeTrackerData,
         _timeRangeLabels[range]!,
-        appState.defaultProvider,
-        appState.defaultModel,
-        apiKey,
+        appState.isPro,
       );
 
       await appState.consumeAnalysisToken();
@@ -154,11 +141,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         _showDeepDive = false;
       });
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Analysis failed: \$e')));
+      ).showSnackBar(SnackBar(content: Text('Analysis failed: $e')));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -178,6 +166,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   }
 
   Widget _buildTimeRangeButtons() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -195,7 +184,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                         _fetchAndAnalyze(range);
                       }
                     },
-              selectedColor: AppTheme.primary,
+              selectedColor: colors.primary,
               labelStyle: TextStyle(
                 color: isSelected
                     ? Colors.white
@@ -216,6 +205,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -299,7 +289,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                       icon: const Icon(Icons.analytics),
                       label: const Text('Generate Analysis'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary,
+                        backgroundColor: colors.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 32,
@@ -318,9 +308,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             // AI Insights
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.auto_awesome,
-                  color: AppTheme.primary,
+                  color: colors.primary,
                   size: 24,
                 ),
                 const SizedBox(width: 8),
@@ -338,15 +328,15 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Colors.indigo, Colors.purple],
+                gradient: LinearGradient(
+                  colors: [colors.primary, colors.secondary],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.indigo.withOpacity(0.3),
+                    color: colors.primary.withValues(alpha: 0.3),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -390,7 +380,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white.withOpacity(0.2),
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -405,11 +395,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: isDark ? AppTheme.surfaceDark : Colors.white,
+                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                  ),
+                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                 ),
                 child: MarkdownBody(
                   data: _analysis!['deep_dive'],
@@ -443,11 +433,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: isDark ? AppTheme.surfaceDark : Colors.white,
+                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
+                    border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -501,7 +491,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.green.withOpacity(0.1),
+                              color: Colors.green.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
@@ -534,7 +524,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     ],
                   ),
                 );
-              }).toList(),
+              }),
             ],
 
             const SizedBox(height: 24),
@@ -577,11 +567,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   return Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: isDark ? AppTheme.surfaceDark : Colors.white,
+                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                      ),
+                      border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
