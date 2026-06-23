@@ -12,12 +12,16 @@ import 'screens/profile_screen.dart';
 import 'screens/create_tracker_screen.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/login_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
-import 'screens/privacy_policy_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'services/ad_service.dart';
 import 'package:workmanager/workmanager.dart';
+import 'widgets/limit_reached_modal.dart';
+import 'services/purchases_service.dart';
 
 @pragma('vm:entry-point')
 void callbackDispatcher() {
@@ -42,17 +46,18 @@ void main() async {
   );
 
   await NotificationService().init();
+  await PurchasesService.init();
 
   runApp(
     ChangeNotifierProvider(
       create: (context) => AppState(),
-      child: const PromptTrackApp(),
+      child: const FlexiTrackApp(),
     ),
   );
 }
 
-class PromptTrackApp extends StatelessWidget {
-  const PromptTrackApp({Key? key}) : super(key: key);
+class FlexiTrackApp extends StatelessWidget {
+  const FlexiTrackApp({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +91,7 @@ class _MainLayoutState extends State<MainLayout> {
   int _selectedIndex = 0;
   final GlobalKey _one = GlobalKey();
   final GlobalKey _two = GlobalKey();
+  final GlobalKey _three = GlobalKey();
 
   final List<Widget> _screens = [
     const HomeScreen(),
@@ -116,21 +122,216 @@ class _MainLayoutState extends State<MainLayout> {
       'legal_accepted',
     );
     if (accepted != 'true' && mounted) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (ctx) => const PrivacyPolicyScreen(),
-          fullscreenDialog: true,
-        ),
-      );
+      await _showTermsAcceptanceDialog();
     }
 
     final prefs = await SharedPreferences.getInstance();
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
-
     if (isFirstLaunch && mounted) {
-      ShowCaseWidget.of(context).startShowCase([_one, _two]);
+      ShowCaseWidget.of(context).startShowCase([_one, _two, _three]);
       await prefs.setBool('is_first_launch', false);
     }
+  }
+
+  Future<void> _showTermsAcceptanceDialog() async {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return PopScope(
+          canPop: false, // Prevent dismissing via back button on Android
+          child: Dialog(
+            backgroundColor: colors.surfaceContainerLowest,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // App Icon Container with sleek shadow
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.primary.withValues(alpha: 0.15),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Image.asset(
+                          'assets/icons/icon.png',
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    // Title
+                    const Text(
+                      'Welcome to FlexiTrack',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -0.5,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'INTELLIGENT PERFORMANCE ENGINE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: colors.primary,
+                        letterSpacing: 1.0,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    // Description
+                    Text(
+                      'Before we begin setting up your trackers and AI analytics, please read and agree to our Terms of Service & Privacy Policy.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    // Sleek URL Link Widget
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () async {
+                          final url = Uri.parse('https://kianrasti.github.io/FlexiTrackTerms_Privacy/');
+                          if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Could not open Terms & Privacy website.')),
+                              );
+                            }
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.description_outlined,
+                                size: 18,
+                                color: colors.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Read Terms & Privacy Policy',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.primary,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.open_in_new,
+                                size: 14,
+                                color: colors.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    // Sleek Acceptance Buttons
+                    Row(
+                      children: [
+                        // Decline Button
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              SystemChannels.platform.invokeMethod('SystemNavigator.pop');
+                            },
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey[300]!),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            child: Text(
+                              'Decline',
+                              style: TextStyle(
+                                color: isDark ? Colors.grey[400] : Colors.grey[700],
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        // Accept Button
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: colors.primary.withValues(alpha: 0.3),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: ElevatedButton(
+                              onPressed: () async {
+                                await DatabaseService.instance.setMetadata('legal_accepted', 'true');
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                }
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                elevation: 0,
+                              ),
+                              child: const Text(
+                                'I Agree',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -143,15 +344,50 @@ class _MainLayoutState extends State<MainLayout> {
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
         key: _one,
-        description: 'Create a new tracker or start an activity',
+        title: 'Add New Tracker',
+        description: 'Create a new customized tracker. Define your own metrics or let our AI auto-generate a structure for you.',
         child: FloatingActionButton(
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const CreateTrackerScreen(),
-              ),
-            );
+          onPressed: () async {
+            final appState = Provider.of<AppState>(context, listen: false);
+            final navigateAndShowSnackBar = () async {
+              final result = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CreateTrackerScreen(),
+                ),
+              );
+              if (result == true && context.mounted) {
+                final user = Supabase.instance.client.auth.currentUser;
+                final isAnonymous = user == null || user.isAnonymous;
+                
+                ScaffoldMessenger.of(context).clearSnackBars();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(isAnonymous 
+                      ? 'Tracker created locally! Sign in to back up your data to the cloud.' 
+                      : 'Tracker created and synced to the cloud!'),
+                    backgroundColor: Colors.green,
+                    duration: const Duration(seconds: 7),
+                    action: isAnonymous ? SnackBarAction(
+                      textColor: Colors.white,
+                      label: 'Sign In',
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LoginScreen()),
+                        );
+                      },
+                    ) : null,
+                  ),
+                );
+              }
+            };
+
+            if (appState.trackers.length >= 3 && !appState.isPro) {
+              attemptProAction(context, navigateAndShowSnackBar);
+            } else {
+              await navigateAndShowSnackBar();
+            }
           },
           backgroundColor: colors.primary,
           foregroundColor: colors.onPrimary,
@@ -171,12 +407,18 @@ class _MainLayoutState extends State<MainLayout> {
             _buildNavItem(Icons.list_alt, 'Trackers', 0, colors),
             Showcase(
               key: _two,
+              title: 'FlexiTrack Profile',
               description:
-                  'This is your KITECH hub. Monitor your streaks and settings here.',
+                  'Monitor your tracking streaks, view sync status, and manage your account details.',
               child: _buildNavItem(Icons.person, 'Profile', 1, colors),
             ),
             const SizedBox(width: 48), // Space for FAB
-            _buildNavItem(Icons.analytics, 'Analysis', 2, colors),
+            Showcase(
+              key: _three,
+              title: 'AI Insights',
+              description: 'Generate deep-dive AI analysis and correlations for your tracked data.',
+              child: _buildNavItem(Icons.analytics, 'Analysis', 2, colors),
+            ),
             _buildNavItem(Icons.settings, 'Settings', 3, colors),
           ],
         ),

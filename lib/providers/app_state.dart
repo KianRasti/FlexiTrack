@@ -11,6 +11,7 @@ import '../services/notification_service.dart';
 import '../services/telemetry_service.dart';
 import '../services/sync_engine.dart';
 import '../services/monetization_service.dart';
+import '../services/purchases_service.dart';
 
 class AppState extends ChangeNotifier {
   final DatabaseService _db = DatabaseService.instance;
@@ -44,10 +45,10 @@ class AppState extends ChangeNotifier {
   };
 
   // Legacy compatibility / Proxies
-  int get bonusTrackers => 0; // Legacy
+  int get bonusTrackers => MonetizationService.instance.bonusTrackers;
   int get freeAnalysesUsed => _profile?.freeAnalysesUsed ?? 0;
   String get userTier => isPro ? 'pro' : 'free';
-  int get adsWatchedForBonus => 0; // Legacy
+  int get adsWatchedForBonus => adsWatchedByFeature['extra_tracker_slot'] ?? 0;
 
   // Analysis checks now proxy to MonetizationService
   bool get canGenerateAnalysis {
@@ -121,6 +122,7 @@ class AppState extends ChangeNotifier {
         developer.log('AUTH: User signed in (${user?.id}). Starting sync...', name: 'AppState');
 
         if (user != null) {
+          await PurchasesService.bindUser(user.id);
           // Step 1: Push any offline (orphaned) local trackers UP to the cloud,
           // claiming them under this user's account BEFORE we pull down.
           await _syncEngine.executeUpgrade(user.id);
@@ -135,6 +137,8 @@ class AppState extends ChangeNotifier {
         // Step 4: Rebuild UI with fresh local SQLite data
         await fetchData();
         notifyListeners();
+      } else if (event == AuthChangeEvent.signedOut) {
+        await PurchasesService.unbindUser();
       }
     });
 
@@ -155,6 +159,7 @@ class AppState extends ChangeNotifier {
       final user = Supabase.instance.client.auth.currentUser;
       if (user != null) {
         developer.log('User ID: ${user.id}', name: 'Auth');
+        await PurchasesService.bindUser(user.id);
         await fetchUserProfile(user.id);
       }
     } catch (e) {
@@ -461,6 +466,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> clearLocalData() async {
+    await NotificationService().cancelAllNotifications();
     await _db.clearAllData();
   }
 

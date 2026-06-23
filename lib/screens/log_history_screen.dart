@@ -1,9 +1,15 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:gal/gal.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import '../models/models.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
+import '../services/purchases_service.dart';
 
 class LogHistoryScreen extends StatefulWidget {
   final Tracker tracker;
@@ -334,16 +340,7 @@ class _LogHistoryScreenState extends State<LogHistoryScreen> {
                                           ),
                                           Expanded(
                                             flex: 3,
-                                            child: Text(
-                                              _formatValue(fieldValue, field),
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: _sortField == field.id
-                                                    ? FontWeight.bold
-                                                    : FontWeight.normal,
-                                                color: isDark ? Colors.white : Colors.black87,
-                                              ),
-                                            ),
+                                            child: _buildValueWidget(fieldValue, field, isDark),
                                           ),
                                         ],
                                       ),
@@ -382,5 +379,331 @@ class _LogHistoryScreenState extends State<LogHistoryScreen> {
       }
     }
     return value.toString();
+  }
+
+  Widget _buildValueWidget(dynamic fieldValue, TrackerField field, bool isDark) {
+    if (field.type == TrackerFieldType.photo) {
+      return _buildImageThumbnail(fieldValue.toString());
+    }
+    return Text(
+      _formatValue(fieldValue, field),
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: _sortField == field.id
+            ? FontWeight.bold
+            : FontWeight.normal,
+        color: isDark ? Colors.white : Colors.black87,
+      ),
+    );
+  }
+
+  Widget _buildImageThumbnail(String path) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isNetwork = path.startsWith('http://') || path.startsWith('https://');
+
+    return GestureDetector(
+      onTap: () => _openImagePreviewModal(path),
+      child: Container(
+        width: 50,
+        height: 50,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          color: Colors.grey[900],
+          border: Border.all(color: colors.primary.withValues(alpha: 0.3), width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: isNetwork
+              ? Image.network(
+                  path,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Icon(Icons.broken_image, size: 20, color: Colors.grey),
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(
+                      child: SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 1.5),
+                      ),
+                    );
+                  },
+                )
+              : Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Icon(Icons.broken_image, size: 20, color: Colors.grey),
+                ),
+        ),
+      ),
+    );
+  }
+
+  void _openImagePreviewModal(String path) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appState = Provider.of<AppState>(context, listen: false);
+    final isNetwork = path.startsWith('http://') || path.startsWith('https://');
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.8),
+      builder: (context) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          child: Align(
+            alignment: Alignment.center,
+            child: FractionallySizedBox(
+              heightFactor: 0.67,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: isDark ? colors.surfaceContainerLow : Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: colors.ambientShadow,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Column(
+                    children: [
+                      // Header
+                      Padding(
+                        padding: const EdgeInsets.all(16.0),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Photo Preview',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: colors.primary,
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                      
+                      // Image Viewer
+                      Expanded(
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          width: double.infinity,
+                          child: InteractiveViewer(
+                            minScale: 0.5,
+                            maxScale: 3.0,
+                            child: Center(
+                              child: isNetwork
+                                  ? Image.network(
+                                      path,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (context, error, stackTrace) =>
+                                          const Icon(Icons.broken_image, size: 48, color: Colors.grey),
+                                    )
+                                  : Image.file(
+                                      File(path),
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (context, error, stackTrace) =>
+                                          const Icon(Icons.broken_image, size: 48, color: Colors.grey),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Actions panel
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary.withValues(alpha: 0.1),
+                                foregroundColor: colors.primary,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _sharePhoto(path);
+                              },
+                              icon: const Icon(Icons.share),
+                              label: const Text('Share'),
+                            ),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary.withValues(alpha: 0.1),
+                                foregroundColor: colors.primary,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _saveToGallery(path);
+                              },
+                              icon: const Icon(Icons.save_alt),
+                              label: const Text('Save'),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const Divider(height: 1),
+
+                      // FlexiCloud Backup Status
+                      Container(
+                        color: isDark ? Colors.grey[900]?.withValues(alpha: 0.5) : Colors.grey[50]?.withValues(alpha: 0.5),
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isNetwork ? Icons.cloud_done : Icons.cloud_off,
+                              color: isNetwork ? Colors.green : Colors.grey,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    isNetwork ? 'FlexiCloud Backup: Active' : 'FlexiCloud Backup: Inactive',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Text(
+                                    isNetwork 
+                                        ? 'Your photo is securely saved in the cloud.'
+                                        : 'Photos are stored locally on this device.',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!appState.isPro)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colors.primary,
+                                  textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  _showProPaywall(context);
+                                },
+                                icon: const Icon(Icons.upgrade, size: 16),
+                                label: const Text('Upgrade'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _sharePhoto(String path) async {
+    try {
+      final isNetwork = path.startsWith('http://') || path.startsWith('https://');
+      if (isNetwork) {
+        await Share.share(path, subject: 'My Tracker Photo');
+      } else {
+        await Share.shareXFiles([XFile(path)], text: 'My Tracker Photo');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to share: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _saveToGallery(String path) async {
+    try {
+      final isNetwork = path.startsWith('http://') || path.startsWith('https://');
+      String localPath = path;
+
+      if (isNetwork) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => const Center(child: CircularProgressIndicator()),
+        );
+        
+        final response = await http.get(Uri.parse(path));
+        if (mounted) {
+          Navigator.pop(context); // Close loading dialog
+        }
+        
+        if (response.statusCode == 200) {
+          final tempDir = await getTemporaryDirectory();
+          final tempFile = File('${tempDir.path}/temp_download_${DateTime.now().millisecondsSinceEpoch}.jpg');
+          await tempFile.writeAsBytes(response.bodyBytes);
+          localPath = tempFile.path;
+        } else {
+          throw Exception('Failed to download image from cloud');
+        }
+      }
+
+      final hasAccess = await Gal.hasAccess();
+      if (!hasAccess) {
+        final granted = await Gal.requestAccess();
+        if (!granted) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Gallery permission is required to save photos.')),
+            );
+          }
+          return;
+        }
+      }
+
+      await Gal.putImage(localPath);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo saved to gallery successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save photo: $e')),
+        );
+      }
+    }
+  }
+
+  void _showProPaywall(BuildContext context) {
+    attemptProAction(context, () {});
   }
 }

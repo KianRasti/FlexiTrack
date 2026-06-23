@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
     if (!openRouterKey) throw new Error('API Key missing from vault.')
 
     const isPro = payload.is_pro === true;
-    const selectedModel = isPro ? "openai/gpt-4o" : "openai/gpt-4o-mini";
+    const selectedModel = isPro ? "openai/gpt-4o" : "google/gemma-4-26b-a4b-it:free";
 
     console.log(`Routing request to: ${selectedModel} (Pro: ${isPro})`);
 

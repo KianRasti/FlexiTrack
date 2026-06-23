@@ -155,8 +155,15 @@ class SyncEngine {
     try {
       final localCats = await _localDb.getCategories();
       if (localCats.isNotEmpty) {
-        // Assume categories table may not completely mirror local, but try upserting
-        final catMaps = localCats.map((c) => {...c.toMap(), 'user_id': userId}).toList();
+        // Map fields to match cloud schema where is_deleted must be boolean
+        final catMaps = localCats.map((c) => {
+          'id': c.id,
+          'name': c.name,
+          'emoji': c.emoji,
+          'is_deleted': c.isDeleted,
+          'created_at': c.createdAt.toIso8601String(),
+          'user_id': userId,
+        }).toList();
         await _supabase.from('categories').upsert(catMaps);
       }
     } catch (e) {

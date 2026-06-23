@@ -1,3 +1,4 @@
+// @ts-ignore
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3'
 
 const corsHeaders: Record<string, string> = {
@@ -47,10 +48,10 @@ Deno.serve(async (req: Request) => {
 
     const isPro = payload.is_pro === true;
 
-    // Swap the free model to Llama 3.3 70B
+    // Route model based on subscription status
     const selectedModel = isPro
       ? "google/gemini-2.5-flash-lite"
-      : "nvidia/nemotron-3-super-120b-a12b:free";
+      : "google/gemma-4-26b-a4b-it:free";
 
     console.log(`User ${user.id} routing to: ${selectedModel}`);
 

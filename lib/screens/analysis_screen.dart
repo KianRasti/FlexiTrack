@@ -2,13 +2,15 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import '../services/purchases_service.dart';
 import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
-import '../widgets/limit_reached_modal.dart';
 import '../widgets/analysis_history_modal.dart';
 import '../utils/constants.dart';
+import '../services/ad_service.dart';
+import 'package:intl/intl.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -21,6 +23,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   String _timeRange = "30d";
   bool _loading = false;
   Map<String, dynamic>? _analysis;
+  DateTime? _analysisDate;
   bool _showDeepDive = false;
 
   final Map<String, String> _timeRangeLabels = {
@@ -37,7 +40,21 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       final appState = Provider.of<AppState>(context, listen: false);
       if (appState.overallAnalyses.isNotEmpty) {
         setState(() {
-          _analysis = jsonDecode(appState.overallAnalyses.first.analysisData);
+          final firstAnalysis = appState.overallAnalyses.first;
+          final Map<String, dynamic> decoded = jsonDecode(firstAnalysis.analysisData);
+          _analysis = decoded;
+          _analysisDate = firstAnalysis.createdAt;
+          
+          final savedRangeText = decoded['time_range'];
+          if (savedRangeText != null) {
+            final matchedKey = _timeRangeLabels.entries
+                .firstWhere(
+                  (entry) => entry.value == savedRangeText,
+                  orElse: () => const MapEntry('30d', '30 Days'),
+                )
+                .key;
+            _timeRange = matchedKey;
+          }
         });
       }
     });
@@ -68,9 +85,24 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     // Check analysis limits (4 per month)
     if (!appState.isPro) {
       if (!appState.canGenerateAnalysis) {
-        if (mounted) showAnalysisLimitModal(context);
-        setState(() => _loading = false);
-        return;
+        final bool adSuccess = await AdService.instance.showRewardedAd(
+          onRewardEarned: () {
+            appState.grantBonusAnalysis();
+            appState.logAdWatched('ai_analysis_bypass');
+          },
+          onFailed: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('No ads available currently. Please try again later or upgrade.'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          },
+        );
+        if (!adSuccess) {
+          setState(() => _loading = false);
+          return;
+        }
       }
     }
 
@@ -133,11 +165,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         appState.isPro,
       );
 
+      result['time_range'] = _timeRangeLabels[range];
+
       await appState.consumeAnalysisToken();
       await appState.saveAnalysisResult(result);
 
       setState(() {
         _analysis = result;
+        _analysisDate = appState.overallAnalyses.isNotEmpty
+            ? appState.overallAnalyses.first.createdAt
+            : DateTime.now();
         _showDeepDive = false;
       });
     } catch (e) {
@@ -181,7 +218,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   ? null
                   : (selected) {
                       if (selected) {
-                        _fetchAndAnalyze(range);
+                        attemptProAction(context, () {
+                          _fetchAndAnalyze(range);
+                        });
                       }
                     },
               selectedColor: colors.primary,
@@ -216,10 +255,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.history),
-            onPressed: () => showAnalysisHistoryModal(context),
-          ),
-          IconButton(
             icon: _loading
                 ? const SizedBox(
                     width: 20,
@@ -229,7 +264,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 : const Icon(Icons.refresh),
             onPressed: _loading
                 ? null
-                : () => _fetchAndAnalyze(_timeRange, force: true),
+                : () {
+                    attemptProAction(context, () {
+                      _fetchAndAnalyze(_timeRange, force: true);
+                    });
+                  },
           ),
         ],
       ),
@@ -285,7 +324,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     ),
                     const SizedBox(height: 32),
                     ElevatedButton.icon(
-                      onPressed: () => _fetchAndAnalyze(_timeRange),
+                      onPressed: () {
+                        attemptProAction(context, () {
+                          _fetchAndAnalyze(_timeRange);
+                        });
+                      },
                       icon: const Icon(Icons.analytics),
                       label: const Text('Generate Analysis'),
                       style: ElevatedButton.styleFrom(
@@ -298,6 +341,54 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 40),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: isDark ? colors.surfaceContainerLowest : Colors.grey[50],
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.info_outline, color: colors.primary, size: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                'How AI Analysis Works',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.white : Colors.black,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'FlexiTrack uses advanced AI models to scan your daily habit logs, find hidden patterns, and generate correlations.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '💡 Tip: For best results, track at least one objective metric (like meditation duration or steps) alongside a subjective rating (like mood or energy) for at least 7 days.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              fontWeight: FontWeight.w500,
+                              color: colors.primary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -345,13 +436,27 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Targeted Insights: ${_timeRangeLabels[_timeRange]}',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Targeted Insights: ${_timeRangeLabels[_timeRange]}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (_analysisDate != null)
+                        Text(
+                          DateFormat('MMM d, y • h:mm a').format(_analysisDate!.toLocal()),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Text(

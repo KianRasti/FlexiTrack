@@ -8,8 +8,8 @@ import '../services/database_service.dart';
 import '../services/notification_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
-import '../widgets/limit_reached_modal.dart';
-import 'subscription_page.dart';
+import '../services/purchases_service.dart';
+import '../services/ad_service.dart';
 
 class NotificationBuilderScreen extends StatefulWidget {
   final Tracker tracker;
@@ -58,11 +58,25 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
 
     // Check monetization limits (2 free per tracker)
     if (!appState.canGenerateRoutine(widget.tracker)) {
-      if (mounted) {
-        showRoutineLimitModal(context, () {
-          // Callback after successful ad watch
-          _generateRoutine();
-        });
+      setState(() => _loading = true);
+      final bool adSuccess = await AdService.instance.showRewardedAd(
+        onRewardEarned: () {
+          // Reward earned logic is inside _generateRoutine when it successfully completes/saves
+        },
+        onFailed: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No ads available currently. Please try again later or upgrade.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        },
+      );
+
+      if (adSuccess) {
+        _generateRoutine();
+      } else {
+        if (mounted) setState(() => _loading = false);
       }
       return;
     }
@@ -727,14 +741,7 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
                       onPressed: () {
                         appState.logHighIntentClick('customize_notif');
                         if (!isPro) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const SubscriptionPage(
-                                featureName: 'Custom Notifications',
-                              ),
-                            ),
-                          );
+                          attemptProAction(context, () {});
                         } else {
                           _editCustomMessage();
                         }
@@ -764,12 +771,43 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
             child: TextButton(
               onPressed: () {
                 appState.logHighIntentClick('customize_notif');
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const SubscriptionPage(
-                      featureName: 'Custom Notifications',
+                showDialog(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
                     ),
+                    title: Row(
+                      children: [
+                        Icon(Icons.psychology, color: colors.primary),
+                        const SizedBox(width: 8),
+                        const Text('Custom AI Messages'),
+                      ],
+                    ),
+                    content: const Text(
+                      'Standard notifications can quickly become repetitive and easy to ignore. With Custom AI Messages, you define a focus or coach persona, and FlexiTrack generates dynamic, context-aware pings that keep your routines engaging.\n\nFor example, instead of a static "Log your evening routine" ping, the AI might prompt you with: "Hey! Ready to wind down with a short session? Let\'s secure that streak!"',
+                      style: TextStyle(height: 1.4),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          attemptProAction(context, () {});
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: const Text('Get Pro'),
+                      ),
+                    ],
                   ),
                 );
               },

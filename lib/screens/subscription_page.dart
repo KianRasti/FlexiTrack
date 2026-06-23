@@ -19,7 +19,7 @@ class SubscriptionPage extends StatelessWidget {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final appState = context.watch<AppState>();
     return Scaffold(
-      appBar: AppBar(title: const Text('PromptTrack Pro'), elevation: 0),
+      appBar: AppBar(title: const Text('FlexiTrack Pro'), elevation: 0),
       body: SingleChildScrollView(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
@@ -29,7 +29,7 @@ class SubscriptionPage extends StatelessWidget {
               Icon(Icons.auto_awesome, size: 80, color: colors.primary),
               const SizedBox(height: 24),
               const Text(
-                'Unlock the Full Power of PromptTrack',
+                'Unlock the Full Power of FlexiTrack',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
               ),

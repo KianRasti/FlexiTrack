@@ -3,6 +3,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:developer' as developer;
 import 'local_database_service.dart';
+import 'notification_service.dart';
 import '../providers/app_state.dart';
 import '../services/telemetry_service.dart';
 
@@ -32,6 +33,9 @@ class AuthService {
       // 3. Wipe Local SQLite Database
       await LocalDatabaseService.instance.wipeDatabase();
       developer.log('AUTH: SQLite Database wiped.', name: 'AuthService');
+
+      // Cancel all scheduled notifications in OS
+      await NotificationService().cancelAllNotifications();
 
       // 4. Reset AppState (In-memory cache)
       appState.resetState();

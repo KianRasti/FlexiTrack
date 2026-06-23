@@ -11,6 +11,9 @@ class UserProfile {
   final int freeAnalysesUsed;
   final DateTime lastAnalysisReset;
   final Map<String, dynamic>? avatarState;
+  final DateTime? proStartedDate;
+  final DateTime? nextPaymentDueDate;
+  final DateTime? proEndDate;
 
   UserProfile({
     required this.id,
@@ -25,6 +28,9 @@ class UserProfile {
     this.freeAnalysesUsed = 0,
     required this.lastAnalysisReset,
     this.avatarState,
+    this.proStartedDate,
+    this.nextPaymentDueDate,
+    this.proEndDate,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -43,6 +49,15 @@ class UserProfile {
       freeAnalysesUsed: json['free_analyses_used'] ?? 0,
       lastAnalysisReset: DateTime.parse(json['last_analysis_reset']),
       avatarState: json['avatar_state'] as Map<String, dynamic>?,
+      proStartedDate: json['pro_started_date'] != null 
+          ? DateTime.parse(json['pro_started_date']) 
+          : null,
+      nextPaymentDueDate: json['next_payment_due_date'] != null 
+          ? DateTime.parse(json['next_payment_due_date']) 
+          : null,
+      proEndDate: json['pro_end_date'] != null 
+          ? DateTime.parse(json['pro_end_date']) 
+          : null,
     );
   }
 
@@ -60,6 +75,9 @@ class UserProfile {
       'free_analyses_used': freeAnalysesUsed,
       'last_analysis_reset': lastAnalysisReset.toIso8601String(),
       'avatar_state': avatarState,
+      'pro_started_date': proStartedDate?.toIso8601String(),
+      'next_payment_due_date': nextPaymentDueDate?.toIso8601String(),
+      'pro_end_date': proEndDate?.toIso8601String(),
     };
   }
 

@@ -2,17 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
-import '../services/ad_service.dart';
-import '../screens/subscription_page.dart';
+import '../services/purchases_service.dart';
 
 class LimitReachedModal extends StatelessWidget {
   final String headline;
   final String body;
   final String primaryButtonText;
-  final String secondaryButtonText;
+  final String? secondaryButtonText;
   final String tertiaryButtonText;
   final VoidCallback onPrimary;
-  final VoidCallback onSecondary;
+  final VoidCallback? onSecondary;
   final VoidCallback onTertiary;
 
   const LimitReachedModal({
@@ -20,10 +19,10 @@ class LimitReachedModal extends StatelessWidget {
     required this.headline,
     required this.body,
     required this.primaryButtonText,
-    required this.secondaryButtonText,
+    this.secondaryButtonText,
     required this.tertiaryButtonText,
     required this.onPrimary,
-    required this.onSecondary,
+    this.onSecondary,
     required this.onTertiary,
   });
 
@@ -78,34 +77,36 @@ class LimitReachedModal extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: onSecondary,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: isDark ? Colors.white : Colors.black87,
-              side: BorderSide(
-                color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.play_circle_outline, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  secondaryButtonText,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+          if (secondaryButtonText != null && onSecondary != null) ...[
+            OutlinedButton(
+              onPressed: onSecondary,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: isDark ? Colors.white : Colors.black87,
+                side: BorderSide(
+                  color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                 ),
-              ],
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.play_circle_outline, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    secondaryButtonText!,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           TextButton(
             onPressed: onTertiary,
             style: TextButton.styleFrom(
@@ -127,7 +128,6 @@ class LimitReachedModal extends StatelessWidget {
 // Helper functions to show the specific modals
 
 void showWaitlistInnerCircleModal(BuildContext context) {
-  final colors = Theme.of(context).extension<AppThemeColors>()!;
   // We reuse the existing modal from profile_screen but with updated copy.
   // We should actually move that entire modal logic here or abstract the email collection
   // For now, let's create a generic email collection bottom sheet
@@ -291,43 +291,12 @@ void showTrackerLimitModal(BuildContext context) {
     builder: (ctx) => LimitReachedModal(
       headline: 'Tracking Limit Reached',
       body:
-          "You've reached the free limit of 3 active trackers. Upgrade to Pro for unlimited trackers and cloud sync.",
+          "You've reached the free limit of 5 active trackers. Upgrade to Pro for unlimited trackers and cloud sync.",
       primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
-      secondaryButtonText: 'Watch Ad for +1 Slot',
       tertiaryButtonText: 'Manage existing trackers',
       onPrimary: () {
         Navigator.pop(ctx);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (c) =>
-                const SubscriptionPage(featureName: 'Unlimited Trackers'),
-          ),
-        );
-      },
-      onSecondary: () async {
-        AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            final state = context.read<AppState>();
-            state.grantBonusTracker();
-            state.logAdWatched('extra_tracker_slot');
-            Navigator.pop(ctx);
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Reward earned! You have 1 extra slot.'),
-                backgroundColor: Colors.green,
-              ),
-            );
-          },
-          onFailed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No ads available right now. Please try again later.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          },
-        );
+        attemptProAction(context, () {});
       },
       onTertiary: () {
         // Telemetry: Abandoned
@@ -336,104 +305,6 @@ void showTrackerLimitModal(BuildContext context) {
         // Assuming they go back to the MainLayout/TrackerList
         Navigator.popUntil(context, (route) => route.isFirst);
       },
-    ),
-  );
-}
-
-void showAnalysisLimitModal(BuildContext context) {
-  // Telemetry: Limit Reached
-  context.read<AppState>().incrementAnalysisLimitReached();
-
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => LimitReachedModal(
-      headline: 'Monthly Analysis Limit',
-      body:
-          "You've used your 4 free monthly analyses. Watch an ad to unlock one more, or upgrade to Pro for unlimited insights.",
-      primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
-      secondaryButtonText: 'Watch Ad for 1 Analysis',
-      tertiaryButtonText: 'Back to Logs',
-      onPrimary: () {
-        Navigator.pop(ctx);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (c) =>
-                const SubscriptionPage(featureName: 'Unlimited AI Analyses'),
-          ),
-        );
-      },
-      onSecondary: () async {
-        AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            final state = context.read<AppState>();
-            state.grantBonusAnalysis();
-            state.logAdWatched('ai_analysis_bypass');
-            Navigator.pop(ctx);
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Reward earned! Cooldown bypassed.'),
-                backgroundColor: Colors.green,
-              ),
-            );
-          },
-          onFailed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No ads available right now. Please try again later.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          },
-        );
-      },
-      onTertiary: () {
-        // Telemetry: Abandoned
-        context.read<AppState>().incrementAbandonedAtLimit();
-        Navigator.pop(ctx);
-      },
-    ),
-  );
-}
-
-void showRoutineLimitModal(BuildContext context, VoidCallback onAdSuccess) {
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => LimitReachedModal(
-      headline: 'Schedule Limit Reached',
-      body:
-          "You get 2 free routine generations per tracker. Watch an ad to unlock one more generation for this tracker.",
-      primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
-      secondaryButtonText: 'Watch Ad to Unlock',
-      tertiaryButtonText: 'Cancel',
-      onPrimary: () {
-        Navigator.pop(ctx);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (c) => const SubscriptionPage(featureName: 'Unlimited Routines'),
-          ),
-        );
-      },
-      onSecondary: () async {
-        AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            Navigator.pop(ctx);
-            onAdSuccess();
-          },
-          onFailed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No ads available right now.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          },
-        );
-      },
-      onTertiary: () => Navigator.pop(ctx),
     ),
   );
 }

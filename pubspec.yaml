@@ -38,6 +38,10 @@ dependencies:
   connectivity_plus: ^6.0.0
   google_sign_in: ^7.2.0
   dice_bear: ^1.0.2
+  share_plus: ^10.0.0
+  gal: ^2.3.0
+  purchases_flutter: ^10.2.3
+  purchases_ui_flutter: ^10.2.3
 
 dev_dependencies:
   flutter_test:
@@ -46,6 +50,7 @@ dev_dependencies:
   flutter_launcher_icons: ^0.13.1
   envied_generator: ^0.5.4+1
   build_runner: ^2.4.9
+  flutter_native_splash: ^2.4.8
 
 flutter_icons:
   android: "launcher_icon"
@@ -55,3 +60,12 @@ flutter_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icons/icon.png
+
+flutter_native_splash:
+  color: "#ffffff"
+  image: "assets/icons/icon.png"
+  android_12:
+    image: "assets/icons/icon.png"
+    icon_background_color: "#ffffff"

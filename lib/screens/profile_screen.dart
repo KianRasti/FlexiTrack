@@ -8,12 +8,13 @@ import '../utils/theme.dart';
 import '../widgets/feedback_modal.dart';
 import 'settings_screen.dart';
 import 'login_screen.dart';
-import 'subscription_page.dart';
+import '../services/purchases_service.dart';
 import '../services/auth_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/user_profile.dart';
 import 'package:dice_bear/dice_bear.dart';
 import '../utils/avatar_assets.dart';
+import 'package:intl/intl.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -542,7 +543,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             return GestureDetector(
                               onTap: () {
                                 if (asset.isPremium && !appState.isPro) {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionPage()));
+                                  attemptProAction(context, () {});
                                   return;
                                 }
                                 setState(() => _avatarState[stateKey] = asset.apiValue);
@@ -828,8 +829,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(width: 8),
                         Text(
                           appState.isPro
-                              ? 'PromptTrack Pro Active'
-                              : 'PromptTrack Pro',
+                              ? 'FlexiTrack Pro Active'
+                              : 'FlexiTrack Pro',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -851,12 +852,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         width: double.infinity,
                         child: ElevatedButton(
                           onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const SubscriptionPage(),
-                              ),
-                            );
+                            attemptProAction(context, () {});
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
@@ -873,16 +869,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                       )
-                    else
-                      const Text(
-                        'PRO MEMBER SINCE 2024',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          fontSize: 12,
+                    else ...[
+                      if (displayProfile?.proStartedDate != null)
+                        Text(
+                          'PRO MEMBER SINCE ${DateFormat('MMMM d, yyyy').format(displayProfile!.proStartedDate!).toUpperCase()}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
+                            fontSize: 12,
+                          ),
+                        )
+                      else
+                        const Text(
+                          'PRO MEMBER',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
+                    ],
                   ],
                 ),
               ),

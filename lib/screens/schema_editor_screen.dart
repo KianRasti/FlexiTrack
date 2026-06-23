@@ -5,6 +5,8 @@ import '../models/models.dart';
 import '../providers/app_state.dart';
 import '../services/database_service.dart';
 import '../utils/theme.dart';
+import 'package:flutter/services.dart';
+import '../services/purchases_service.dart';
 
 class SchemaEditorScreen extends StatefulWidget {
   final Tracker? tracker;
@@ -58,6 +60,16 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
   void _removeField(int index) {
     setState(() {
       _dataPoints.removeAt(index);
+    });
+  }
+
+  void _handleReorder(int oldIndex, int newIndex) {
+    setState(() {
+      if (oldIndex < newIndex) {
+        newIndex -= 1;
+      }
+      final movedField = _dataPoints.removeAt(oldIndex);
+      _dataPoints.insert(newIndex, movedField);
     });
   }
 
@@ -184,141 +196,182 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            ..._dataPoints.asMap().entries.map((entry) {
-              int idx = entry.key;
-              Map<String, dynamic> dp = Map<String, dynamic>.from(entry.value);
+            ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _dataPoints.length,
+              onReorderStart: (int index) {
+                HapticFeedback.heavyImpact();
+              },
+              onReorder: (oldIndex, newIndex) {
+                HapticFeedback.mediumImpact();
+                _handleReorder(oldIndex, newIndex);
+              },
+              itemBuilder: (context, idx) {
+                Map<String, dynamic> dp = Map<String, dynamic>.from(_dataPoints[idx]);
+                final String fieldId = dp['id']?.toString() ?? 'field_$idx';
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(16),
-                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Field ${idx + 1}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: colors.primary,
+                return Container(
+                  key: ValueKey(fieldId),
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(16),
+                    border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                    boxShadow: isDark ? [] : colors.ambientShadow,
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.drag_handle, color: Colors.grey),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Field ${idx + 1}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.red,
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
+                            onPressed: () => _removeField(idx),
                           ),
-                          onPressed: () => _removeField(idx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: TextEditingController(
-                        text: dp['label']?.toString(),
+                        ],
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Label (e.g. Weight)',
-                      ),
-                      onChanged: (val) {
-                        _dataPoints[idx]['label'] = val;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
-                      decoration: const InputDecoration(labelText: 'Data Type'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'number',
-                          child: Text('Number (Input)'),
-                        ),
-                        DropdownMenuItem(value: 'text', child: Text('Text (Input)')),
-                        DropdownMenuItem(
-                          value: 'boolean',
-                          child: Text('Boolean (Checkbox)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'datetime',
-                          child: Text('Date & Time'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'list',
-                          child: Text('Select (Dropdown)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'slider',
-                          child: Text('Slider (Scale)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'duration',
-                          child: Text('Duration (Timer)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'photo',
-                          child: Text('Photo (Camera)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'location',
-                          child: Text('Location (GPS)'),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        setState(() {
-                          _dataPoints[idx]['type'] = val;
-                          // Remove legacy key if it exists
-                          _dataPoints[idx].remove('data_type');
-                        });
-                      },
-                    ),
-                    if (dp['type'] == 'number' || dp['data_type'] == 'number') ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: TextEditingController(
-                          text: dp['unit']?.toString(),
+                          text: dp['label']?.toString(),
                         ),
                         decoration: const InputDecoration(
-                          labelText: 'Unit (optional, e.g. kg, lbs, oz)',
+                          labelText: 'Label (e.g. Weight)',
                         ),
                         onChanged: (val) {
-                          _dataPoints[idx]['unit'] = val;
+                          _dataPoints[idx]['label'] = val;
                         },
                       ),
-                    ],
-                    if (dp['type'] == 'list' || dp['data_type'] == 'select' || dp['data_type'] == 'list') ...[
                       const SizedBox(height: 16),
-                      TextField(
-                        controller: TextEditingController(
-                          text: (dp['options'] as List?)?.join(', ') ?? '',
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Options (comma separated)',
-                          hintText: 'Happy, Sad, Angry',
-                        ),
+                      DropdownButtonFormField<String>(
+                        value: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
+                        decoration: const InputDecoration(labelText: 'Data Type'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'number',
+                            child: Text('Number (Input)'),
+                          ),
+                          DropdownMenuItem(value: 'text', child: Text('Text (Input)')),
+                          DropdownMenuItem(
+                            value: 'boolean',
+                            child: Text('Boolean (Checkbox)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'datetime',
+                            child: Text('Date & Time'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'list',
+                            child: Text('Select (Dropdown)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'slider',
+                            child: Text('Slider (Scale)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'duration',
+                            child: Text('Duration (Timer)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'photo',
+                            child: Text('Photo (Camera)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'location',
+                            child: Text('Location (GPS)'),
+                          ),
+                        ],
                         onChanged: (val) {
-                          _dataPoints[idx]['options'] = val
-                              .split(',')
-                              .map((e) => e.trim())
-                              .where((e) => e.isNotEmpty)
-                              .toList();
+                          setState(() {
+                            _dataPoints[idx]['type'] = val;
+                            // Remove legacy key if it exists
+                            _dataPoints[idx].remove('data_type');
+                          });
                         },
                       ),
+                      if (dp['type'] == 'number' || dp['data_type'] == 'number') ...[
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: TextEditingController(
+                            text: dp['unit']?.toString(),
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Unit (optional, e.g. kg, lbs, oz)',
+                          ),
+                          onChanged: (val) {
+                            _dataPoints[idx]['unit'] = val;
+                          },
+                        ),
+                      ],
+                      if (dp['type'] == 'list' || dp['data_type'] == 'select' || dp['data_type'] == 'list') ...[
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: TextEditingController(
+                            text: (dp['options'] as List?)?.join(', ') ?? '',
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Options (comma separated)',
+                            hintText: 'Happy, Sad, Angry',
+                          ),
+                          onChanged: (val) {
+                            _dataPoints[idx]['options'] = val
+                                .split(',')
+                                .map((e) => e.trim())
+                                .where((e) => e.isNotEmpty)
+                                .toList();
+                          },
+                        ),
+                      ],
+                      if (dp['type'] == 'photo' || dp['data_type'] == 'photo') ...[
+                        const SizedBox(height: 16),
+                        SwitchListTile(
+                          title: const Text('FlexiCloud Backup (Pro)'),
+                          subtitle: const Text('Back up your photos securely to the cloud'),
+                          value: dp['cloud_backup_enabled'] == 1 || dp['cloud_backup_enabled'] == true,
+                          activeThumbColor: colors.primary,
+                          onChanged: (val) {
+                            final appState = Provider.of<AppState>(context, listen: false);
+                            if (!appState.isPro) {
+                              _showProPaywall(context);
+                            } else {
+                              setState(() {
+                                _dataPoints[idx]['cloud_backup_enabled'] = val;
+                              });
+                            }
+                          },
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              );
-            }).toList(),
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 64),
           ],
         ),
       ),
     );
+  }
+
+  void _showProPaywall(BuildContext context) {
+    attemptProAction(context, () {});
   }
 }

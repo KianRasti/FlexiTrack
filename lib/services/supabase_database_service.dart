@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import 'base_database_service.dart';
+import 'local_database_service.dart';
 
 /// SupabaseDatabaseService translates between Flutter's local model field names
 /// and the Supabase v2.0 cloud schema field names:
@@ -67,7 +68,15 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     
     final userId = _userId;
     if (userId != null) {
-      await _client.from('categories').insert({...category.toMap(), 'user_id': userId});
+      final map = {
+        'id': category.id,
+        'name': category.name,
+        'emoji': category.emoji,
+        'is_deleted': category.isDeleted,
+        'created_at': category.createdAt.toIso8601String(),
+        'user_id': userId,
+      };
+      await _client.from('categories').insert(map);
     }
     
     return category;
@@ -78,13 +87,33 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   @override
   Future<List<Tracker>> getTrackers() async {
     try {
-        final response = await _client
-            .from('trackers')
-            .select()
-            .order('created_at', ascending: false);
-      return (response as List)
+      final response = await _client
+          .from('trackers')
+          .select()
+          .order('created_at', ascending: false);
+      final List<Tracker> cloudTrackers = (response as List)
           .map((json) => Tracker.fromCloudMap(json))
           .toList();
+
+      final List<Tracker> mergedTrackers = [];
+      for (var tracker in cloudTrackers) {
+        final localTracker = await LocalDatabaseService.instance.getTracker(tracker.id);
+        if (localTracker != null) {
+          mergedTrackers.add(tracker.copyWith(
+            description: localTracker.description,
+            notificationRoutine: localTracker.notificationRoutine,
+            notificationsEnabled: localTracker.notificationsEnabled,
+            pinned: localTracker.pinned,
+            notificationType: localTracker.notificationType,
+            customMsgText: localTracker.customMsgText,
+            scheduledTime: localTracker.scheduledTime,
+          ));
+        } else {
+          await LocalDatabaseService.instance.syncTracker(tracker);
+          mergedTrackers.add(tracker);
+        }
+      }
+      return mergedTrackers;
     } catch (e) {
       developer.log('getTrackers error: $e', name: 'Supabase');
       return [];
@@ -100,7 +129,22 @@ class SupabaseDatabaseService implements BaseDatabaseService {
           .eq('id', id)
           .maybeSingle();
       if (response == null) return null;
-      return Tracker.fromCloudMap(response);
+      final tracker = Tracker.fromCloudMap(response);
+      final localTracker = await LocalDatabaseService.instance.getTracker(id);
+      if (localTracker != null) {
+        return tracker.copyWith(
+          description: localTracker.description,
+          notificationRoutine: localTracker.notificationRoutine,
+          notificationsEnabled: localTracker.notificationsEnabled,
+          pinned: localTracker.pinned,
+          notificationType: localTracker.notificationType,
+          customMsgText: localTracker.customMsgText,
+          scheduledTime: localTracker.scheduledTime,
+        );
+      } else {
+        await LocalDatabaseService.instance.syncTracker(tracker);
+        return tracker;
+      }
     } catch (e) {
       developer.log('getTracker error: $e', name: 'Supabase');
       return null;
@@ -130,6 +174,8 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       await _client.from('trackers').insert(tracker.toCloudMap(userId));
     }
     
+    await LocalDatabaseService.instance.syncTracker(tracker);
+    
     return tracker;
   }
 
@@ -145,12 +191,15 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', tracker.id);
 
+    await LocalDatabaseService.instance.syncTracker(tracker);
+
     return tracker;
   }
 
   @override
   Future<void> deleteTracker(String id) async {
     await _client.from('trackers').delete().eq('id', id);
+    await LocalDatabaseService.instance.permanentlyDeleteTracker(id);
   }
 
   @override
@@ -250,6 +299,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   @override
   Future<void> deleteEntry(String id) async {
     await _client.from('tracker_logs').delete().eq('id', id);
+    await LocalDatabaseService.instance.permanentlyDeleteEntry(id);
   }
 
   // ── ANALYSES (local-only, no cloud equivalent in v2) ────────────────────────
@@ -292,7 +342,19 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   // ── SYNC HELPERS ─────────────────────────────────────────────────────────────
   @override
   Future<void> syncCategory(Category category) async {
-    // No categories table in Supabase v2
+    final userId = _userId;
+    if (userId == null) return;
+    
+    final map = {
+      'id': category.id,
+      'name': category.name,
+      'emoji': category.emoji,
+      'is_deleted': category.isDeleted,
+      'created_at': category.createdAt.toIso8601String(),
+      'user_id': userId,
+    };
+    
+    await _client.from('categories').upsert(map);
   }
 
   @override

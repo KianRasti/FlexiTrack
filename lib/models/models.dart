@@ -24,6 +24,7 @@ class TrackerField {
   final double? minValue;
   final double? maxValue;
   final double? step;
+  final bool? cloudBackupEnabled;
 
   TrackerField({
     required this.id,
@@ -35,6 +36,7 @@ class TrackerField {
     this.minValue,
     this.maxValue,
     this.step,
+    this.cloudBackupEnabled,
   });
 
   factory TrackerField.fromMap(Map<String, dynamic> map) {
@@ -75,6 +77,7 @@ class TrackerField {
       minValue: finalMin,
       maxValue: finalMax,
       step: finalStep,
+      cloudBackupEnabled: map['cloud_backup_enabled'] == 1 || map['cloud_backup_enabled'] == true,
     );
   }
 
@@ -89,6 +92,7 @@ class TrackerField {
       'min_value': minValue,
       'max_value': maxValue,
       'step': step,
+      'cloud_backup_enabled': cloudBackupEnabled ?? false,
     };
   }
 }
@@ -205,6 +209,7 @@ class Tracker {
             label: (map['label'] ?? map['task'] ?? map['name'] ?? 'Field').toString(),
             type: _mapLegacyType((map['data_type'] ?? map['type']).toString()),
             unit: map['unit']?.toString(),
+            cloudBackupEnabled: map['cloud_backup_enabled'] == 1 || map['cloud_backup_enabled'] == true,
           );
         }).toList();
       } else if (decoded is List) {

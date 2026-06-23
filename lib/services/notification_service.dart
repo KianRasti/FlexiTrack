@@ -291,6 +291,16 @@ class NotificationService {
     );
   }
 
+  /// Cancel all scheduled alarms for this app.
+  Future<void> cancelAllNotifications() async {
+    if (!_initialized) await init();
+    await _plugin.cancelAll();
+    developer.log(
+      'Cancelled all notifications (global cancel)',
+      name: 'Notif',
+    );
+  }
+
   // ─── DIAGNOSTIC: ONE-SHOT ALARM ─────────────────────────────────────────────
   /// Schedule a single notification [secondsFromNow] seconds in the future.
   /// Use this to verify that zonedSchedule works on this device at all.

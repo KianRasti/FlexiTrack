@@ -9,6 +9,9 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import '../services/telemetry_service.dart';
 import 'schema_editor_screen.dart';
 import 'tracker_view_screen.dart';
+import '../widgets/limit_reached_modal.dart';
+import '../services/ad_service.dart';
+import 'dart:developer' as developer;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -414,11 +417,60 @@ class SwipeableTrackerCard extends StatelessWidget {
             label: tracker.pinned ? 'Unpin' : 'Pin',
           ),
           SlidableAction(
-            onPressed: (context) {
-              appState.copyTracker(tracker);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Tracker copied!')),
+            onPressed: (context) async {
+              final scaffoldMessenger = ScaffoldMessenger.of(context);
+              if (appState.isPro) {
+                try {
+                  await appState.copyTracker(tracker);
+                  scaffoldMessenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Tracker copied successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                } catch (e) {
+                  scaffoldMessenger.showSnackBar(
+                    SnackBar(content: Text('Error copying tracker: $e')),
+                  );
+                }
+                return;
+              }
+
+              // Free tier
+              if (appState.trackers.length >= 5) {
+                showTrackerLimitModal(context);
+                return;
+              }
+
+              final bool adSuccess = await AdService.instance.showRewardedAd(
+                onRewardEarned: () {
+                  developer.log('User watched ad to copy tracker', name: 'Monetization');
+                },
+                onFailed: () {
+                  scaffoldMessenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('No ads available currently. Please try again later or upgrade.'),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                },
               );
+
+              if (adSuccess) {
+                try {
+                  await appState.copyTracker(tracker);
+                  scaffoldMessenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Tracker copied successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                } catch (e) {
+                  scaffoldMessenger.showSnackBar(
+                    SnackBar(content: Text('Error copying tracker: $e')),
+                  );
+                }
+              }
             },
             backgroundColor: Colors.amber,
             foregroundColor: Colors.white,

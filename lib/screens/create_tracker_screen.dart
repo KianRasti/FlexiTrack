@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
+import '../services/purchases_service.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../services/ai_service.dart';
@@ -10,6 +11,8 @@ import '../widgets/limit_reached_modal.dart';
 import '../services/ad_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/models.dart';
+import 'login_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
   const CreateTrackerScreen({Key? key}) : super(key: key);
@@ -24,7 +27,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   bool _loading = false;
   Map<String, dynamic>? _schema;
   String? _selectedCategory;
-  int _refineRights = 0;
+  int _refinementCount = 0;
 
   @override
   void dispose() {
@@ -32,45 +35,64 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     super.dispose();
   }
 
-  Future<void> _handleGenerate() async {
+  void _handleSendPrompt() {
     final appState = Provider.of<AppState>(context, listen: false);
-    if (appState.trackers.length >=
-        AppState.maxTrackersFree + appState.bonusTrackers) {
+    final prompt = _promptController.text.trim();
+    if (prompt.isEmpty) return;
+
+    if (appState.isPro) {
+      _executePromptGeneration(prompt);
+      return;
+    }
+
+    if (appState.trackers.length >= 5) {
       showTrackerLimitModal(context);
       return;
     }
 
-    final prompt = _promptController.text.trim();
-    if (prompt.isEmpty) return;
-
-    // Ad Gate for Free Users: Ad per Generation
-    if (!appState.isPro) {
-      if (_refineRights > 0) {
-        // Use a refining right
-        setState(() => _refineRights--);
-        developer.log('Using refining right. Remaining: $_refineRights', name: 'Monetization');
-      } else {
-        // Need an ad
-        setState(() => _loading = true);
-        
-        final bool adSuccess = await AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            developer.log('User earned reward for schema generation', name: 'Monetization');
-            setState(() => _refineRights = 2); // Unlock 2 refinements
-          },
-          onFailed: () {
-             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No ads available currently. Please try again later or upgrade.')),
-            );
-          },
-        );
-
-        if (!adSuccess) {
-          if (mounted) setState(() => _loading = false);
-          return;
-        }
+    // Check if this is a refinement (schema already generated once)
+    if (_schema != null) {
+      _refinementCount++;
+      if (_refinementCount == 1) {
+        // The first refinement is free/ad-free
+        _executePromptGeneration(prompt);
+        return;
       }
     }
+
+    _showAdwallAndExecute(
+      onAdComplete: () {
+        _executePromptGeneration(prompt);
+      },
+    );
+  }
+
+  void _showAdwallAndExecute({required VoidCallback onAdComplete}) async {
+    setState(() => _loading = true);
+    
+    final bool adSuccess = await AdService.instance.showRewardedAd(
+      onRewardEarned: () {
+        developer.log('User watched ad to generate tracker schema', name: 'Monetization');
+      },
+      onFailed: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No ads available currently. Please try again later or upgrade.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      },
+    );
+
+    if (adSuccess) {
+      onAdComplete();
+    } else {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _executePromptGeneration(String prompt) async {
+    final appState = Provider.of<AppState>(context, listen: false);
 
     setState(() {
       _loading = true;
@@ -117,12 +139,18 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     if (_schema == null) return;
 
     final appState = Provider.of<AppState>(context, listen: false);
-    if (appState.trackers.length >=
-        AppState.maxTrackersFree + appState.bonusTrackers) {
-      showTrackerLimitModal(context);
-      return;
-    }
 
+    if (appState.trackers.length >= 3 && !appState.isPro) {
+      attemptProAction(context, () {
+        _executeSave();
+      });
+    } else {
+      _executeSave();
+    }
+  }
+
+  Future<void> _executeSave() async {
+    final appState = Provider.of<AppState>(context, listen: false);
     setState(() => _loading = true);
 
     try {
@@ -159,20 +187,13 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       });
       await appState.fetchData();
       if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Tracker created!')));
+        Navigator.pop(context, true);
       }
     } catch (e) {
       if (!mounted) return;
-      if (e.toString().contains('MAX_TRACKERS_REACHED')) {
-        showTrackerLimitModal(context);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving tracker: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error saving tracker: $e')),
+      );
     } finally {
       setState(() => _loading = false);
     }
@@ -233,6 +254,57 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
               bottom: 150,
             ),
             children: [
+              if (Supabase.instance.client.auth.currentUser?.isAnonymous ?? true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16.0),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, color: Colors.blue),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Offline-Only Mode',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Colors.blue,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'To store and have your data and trackers stored securely on the cloud, you will need to sign in to an account.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const LoginScreen()),
+                            );
+                          },
+                          child: const Text('Sign In', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               const Text(
                 'What do you want to track?',
                 style: TextStyle(
@@ -296,11 +368,11 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                             ),
                           ),
                           InkWell(
-                            onTap:
-                                (_promptController.text.trim().isEmpty ||
-                                    _loading)
-                                ? null
-                                : _handleGenerate,
+                             onTap:
+                                 (_promptController.text.trim().isEmpty ||
+                                     _loading)
+                                 ? null
+                                 : _handleSendPrompt,
                             child: CircleAvatar(
                               backgroundColor:
                                   (_promptController.text.trim().isEmpty ||
@@ -345,12 +417,12 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: _refineRights > 0 
+                      color: _refinementCount == 0 
                           ? colors.primary.withValues(alpha: 0.1) 
                           : Colors.orange.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: _refineRights > 0 
+                        color: _refinementCount == 0 
                             ? colors.primary.withValues(alpha: 0.3) 
                             : Colors.orange.withValues(alpha: 0.3),
                       ),
@@ -359,19 +431,19 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          _refineRights > 0 ? Icons.auto_awesome_outlined : Icons.ads_click,
+                          _refinementCount == 0 ? Icons.auto_awesome_outlined : Icons.ads_click,
                           size: 14,
-                          color: _refineRights > 0 ? colors.primary : Colors.orange,
+                          color: _refinementCount == 0 ? colors.primary : Colors.orange,
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          _refineRights > 0 
-                              ? '$_refineRights free refinements left' 
-                              : 'Watch ad for 2 more refinements',
+                          _refinementCount == 0 
+                              ? '1 free refinement remaining' 
+                              : 'Refinements require an ad watch',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: _refineRights > 0 ? colors.primary : Colors.orange,
+                            color: _refinementCount == 0 ? colors.primary : Colors.orange,
                           ),
                         ),
                       ],

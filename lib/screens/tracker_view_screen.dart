@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -189,17 +190,30 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
         if (field.type == TrackerFieldType.photo &&
             !val.toString().startsWith('http')) {
-          // It's a local path from image_picker, upload it!
           final localPath = val.toString();
-          final fileName =
-              'entry_${DateTime.now().millisecondsSinceEpoch}_${field.id}.jpg';
+          final localFile = File(localPath);
+          String permanentPath = localPath;
 
-          final publicUrl = await DatabaseService.instance.uploadImage(
-            localPath,
-            fileName,
-          );
-          if (publicUrl != null) {
-            processedData[field.id] = publicUrl;
+          if (await localFile.exists()) {
+            final appDir = await getApplicationDocumentsDirectory();
+            final savedFileName = 'photo_${DateTime.now().millisecondsSinceEpoch}_${field.id}.jpg';
+            final permanentFile = await localFile.copy('${appDir.path}/$savedFileName');
+            permanentPath = permanentFile.path;
+          }
+
+          if (appState.isPro && field.cloudBackupEnabled == true) {
+            final fileName = 'entry_${DateTime.now().millisecondsSinceEpoch}_${field.id}.jpg';
+            final publicUrl = await DatabaseService.instance.uploadImage(
+              permanentPath,
+              fileName,
+            );
+            if (publicUrl != null) {
+              processedData[field.id] = publicUrl;
+            } else {
+              processedData[field.id] = permanentPath;
+            }
+          } else {
+            processedData[field.id] = permanentPath;
           }
         }
       }

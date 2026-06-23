@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/theme.dart';
 import '../widgets/flexi_error_ui.dart';
@@ -226,13 +227,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _buildLogo(AppThemeColors colors, bool isDark) {
     return Center(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.primary,
-          borderRadius: BorderRadius.circular(12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Image.asset(
+          'assets/icons/icon.png',
+          width: 72,
+          height: 72,
+          fit: BoxFit.cover,
         ),
-        child: const Icon(Icons.bolt_rounded, size: 32, color: Colors.white),
       ),
     );
   }
@@ -398,15 +400,28 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         if (_isSignUp) ...[
           const SizedBox(height: 12),
-          Text(
-            'BY JOINING, YOU AGREE TO OUR TERMS AND PRIVACY POLICY',
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey[isDark ? 600 : 400],
-              letterSpacing: 0.5,
+          GestureDetector(
+            onTap: () async {
+              final url = Uri.parse('https://kianrasti.github.io/FlexiTrackTerms_Privacy/');
+              if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not open Terms & Privacy Policy.')),
+                  );
+                }
+              }
+            },
+            child: Text(
+              'BY JOINING, YOU AGREE TO OUR TERMS AND PRIVACY POLICY',
+              style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey[isDark ? 600 : 400],
+                decoration: TextDecoration.underline,
+                letterSpacing: 0.5,
+              ),
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
           ),
         ],
       ],
