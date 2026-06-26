@@ -63,6 +63,12 @@ class SyncEngine {
         await _localDb.permanentlyDeleteEntry(entryId);
       }
 
+      final deletedCategories = await _localDb.getDeletedCategories();
+      for (var catId in deletedCategories) {
+        await _supabase.from('categories').delete().eq('id', catId).eq('user_id', userId);
+        await _localDb.permanentlyDeleteCategory(catId);
+      }
+
       developer.log('SYNC: Deletions propagated and cleaned up.', name: 'SyncEngine');
     } catch (e) {
       developer.log('SYNC ERROR (Deletions): $e', name: 'SyncEngine');
@@ -122,7 +128,10 @@ class SyncEngine {
 
   Future<void> _pullCategories(String userId) async {
     try {
-      final response = await _supabase.from('categories').select();
+      final response = await _supabase
+          .from('categories')
+          .select()
+          .or('user_id.eq.$userId,user_id.is.null');
       for (var row in response) {
          try {
            final cat = Category.fromMap(row);
@@ -155,12 +164,11 @@ class SyncEngine {
     try {
       final localCats = await _localDb.getCategories();
       if (localCats.isNotEmpty) {
-        // Map fields to match cloud schema where is_deleted must be boolean
         final catMaps = localCats.map((c) => {
           'id': c.id,
           'name': c.name,
-          'emoji': c.emoji,
-          'is_deleted': c.isDeleted,
+          'icon': c.icon,
+          'color': c.color,
           'created_at': c.createdAt.toIso8601String(),
           'user_id': userId,
         }).toList();

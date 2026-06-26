@@ -50,12 +50,7 @@ class AppState extends ChangeNotifier {
   String get userTier => isPro ? 'pro' : 'free';
   int get adsWatchedForBonus => adsWatchedByFeature['extra_tracker_slot'] ?? 0;
 
-  // Analysis checks now proxy to MonetizationService
-  bool get canGenerateAnalysis {
-    if (isPro) return true;
-    final bonus = MonetizationService.instance.bonusAnalyses;
-    return (freeAnalysesUsed - bonus) < MonetizationService.maxFreeAnalysesPerMonth;
-  }
+
 
   bool canGenerateRoutine(Tracker tracker) {
     if (isPro) return true;
@@ -123,6 +118,11 @@ class AppState extends ChangeNotifier {
 
         if (user != null) {
           await PurchasesService.bindUser(user.id);
+          // Fetch profile instantly in background so avatar and name are loaded immediately
+          fetchUserProfile(user.id).catchError((e) {
+            developer.log('AUTH ERROR: Quick profile fetch failed: $e', name: 'AppState');
+          });
+
           // Step 1: Push any offline (orphaned) local trackers UP to the cloud,
           // claiming them under this user's account BEFORE we pull down.
           await _syncEngine.executeUpgrade(user.id);
@@ -251,6 +251,11 @@ class AppState extends ChangeNotifier {
         // 3. Update persistent state
         await prefs.setBool('was_pro_last_session', currentIsPro);
         await prefs.setBool('isPro', currentIsPro); // Legacy support
+        
+        if (_profile?.avatarUrl != null && _profile!.avatarUrl!.isNotEmpty) {
+          userAvatar = _profile!.avatarUrl!;
+          await prefs.setString('userAvatar', userAvatar);
+        }
         
         await fetchData();
 
@@ -470,6 +475,55 @@ class AppState extends ChangeNotifier {
     await _db.clearAllData();
   }
 
+  Future<void> deduplicateCategories() async {
+    if (categories.isEmpty) return;
+
+    final Map<String, List<Category>> nameToCats = {};
+    for (var cat in categories) {
+      final key = cat.name.trim().toLowerCase();
+      nameToCats.putIfAbsent(key, () => []).add(cat);
+    }
+
+    bool changed = false;
+
+    for (var entry in nameToCats.entries) {
+      final cats = entry.value;
+      if (cats.length > 1) {
+        final canonical = cats.firstWhere(
+          (c) => c.id == 'd3b07384-d113-4956-a5cc-e07e8ef6e611' ||
+                 c.id == 'a2b25112-a123-4b68-b789-f07a8df6e622' ||
+                 c.id == 'c1b18113-c123-4c68-c789-d07c8df6e633' ||
+                 c.id == 'b1b17114-b123-4d68-d789-b07b8df6e644' ||
+                 c.id == 'e1b19115-e123-4e68-e789-e07e8df6e655',
+          orElse: () => cats.first,
+        );
+
+        for (var cat in cats) {
+          if (cat.id != canonical.id) {
+            developer.log('DEDUPLICATE: Merging duplicate category "${cat.name}" (${cat.id}) into canonical (${canonical.id})', name: 'AppState');
+            
+            for (int i = 0; i < trackers.length; i++) {
+              if (trackers[i].categoryId == cat.id) {
+                final updated = trackers[i].copyWith(categoryId: canonical.id);
+                trackers[i] = updated;
+                await _db.updateTracker(updated);
+              }
+            }
+            
+            await _db.deleteCategory(cat.id);
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      categories = await _db.getCategories();
+      trackers = await _db.getTrackers();
+      notifyListeners();
+    }
+  }
+
   Future<void> fetchData() async {
     isLoading = true;
     notifyListeners();
@@ -478,6 +532,8 @@ class AppState extends ChangeNotifier {
     categories = await _db.getCategories();
     recentEntries = await _db.getRecentEntries();
     overallAnalyses = await _db.getOverallAnalyses();
+
+    await deduplicateCategories();
 
     isLoading = false;
     notifyListeners();
@@ -520,13 +576,102 @@ class AppState extends ChangeNotifier {
     required List<TrackerField> fields,
     String? categoryId,
   }) async {
-    await _db.addTracker(
+    final tracker = Tracker(
+      id: const Uuid().v4(),
       name: name,
       description: description,
       fields: fields,
+      notificationsEnabled: false,
       categoryId: categoryId,
+      pinned: false,
+      createdAt: DateTime.now(),
     );
-    await fetchData();
+
+    trackers.insert(0, tracker);
+    notifyListeners();
+
+    try {
+      final dbTracker = await _db.addTracker(
+        name: name,
+        description: description,
+        fields: fields,
+        categoryId: categoryId,
+      );
+      final index = trackers.indexWhere((t) => t.id == tracker.id);
+      if (index != -1) {
+        trackers[index] = dbTracker;
+      } else {
+        trackers.insert(0, dbTracker);
+      }
+      notifyListeners();
+    } catch (e) {
+      trackers.removeWhere((t) => t.id == tracker.id);
+      notifyListeners();
+      developer.log('Failed to add tracker: $e', name: 'AppState');
+      rethrow;
+    }
+  }
+
+  Future<Category> addCategory(String name, String icon, String color) async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    final tempCat = Category(
+      id: const Uuid().v4(),
+      userId: userId,
+      name: name,
+      icon: icon,
+      color: color,
+      createdAt: DateTime.now(),
+    );
+
+    categories.add(tempCat);
+    notifyListeners();
+
+    try {
+      final dbCat = await _db.addCategory(name, icon, color);
+      final index = categories.indexWhere((c) => c.id == tempCat.id || c.name == name);
+      if (index != -1) {
+        categories[index] = dbCat;
+      } else {
+        categories.add(dbCat);
+      }
+      notifyListeners();
+      return dbCat;
+    } catch (e) {
+      categories.removeWhere((c) => c.id == tempCat.id || c.name == name);
+      notifyListeners();
+      developer.log('Failed to add category: $e', name: 'AppState');
+      rethrow;
+    }
+  }
+
+  Map<String, List<Tracker>> get groupedTrackers {
+    final map = <String, List<Tracker>>{};
+    
+    // Create sections for all active categories first to ensure they exist
+    for (var cat in categories) {
+      map[cat.name] = [];
+    }
+    map['Uncategorized'] = [];
+
+    for (var tracker in trackers) {
+      final cat = categories.firstWhere(
+        (c) => c.id == tracker.categoryId,
+        orElse: () => Category(id: '', name: 'Uncategorized', icon: 'other', color: '#9E9E9E', createdAt: DateTime.now())
+      );
+      final catName = cat.name.isEmpty ? 'Uncategorized' : cat.name;
+      if (!map.containsKey(catName)) {
+        map[catName] = [];
+      }
+      map[catName]!.add(tracker);
+    }
+    
+    // Clean up empty category lists (except Uncategorized if it has trackers)
+    map.removeWhere((key, value) => value.isEmpty && key != 'Uncategorized');
+    if (map['Uncategorized']!.isEmpty) {
+      map.remove('Uncategorized');
+    }
+    
+    return map;
   }
 
   /// Priority 5: Safe Append-to-State Pattern
@@ -614,6 +759,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _updateTrackerInStateAndDb(Tracker updated) async {
+    final idx = trackers.indexWhere((t) => t.id == updated.id);
+    if (idx != -1) {
+      trackers[idx] = updated;
+      notifyListeners();
+    }
+    try {
+      await _db.updateTracker(updated);
+    } catch (e) {
+      developer.log('Failed to update tracker: $e', name: 'AppState');
+      await fetchData(); // Rollback local state
+      rethrow;
+    }
+  }
+
   Future<void> incrementRoutineCount(Tracker tracker) async {
     final updated = Tracker(
       id: tracker.id,
@@ -632,8 +792,7 @@ class AppState extends ChangeNotifier {
       freeRoutinesGenerated: tracker.freeRoutinesGenerated + 1,
       createdAt: tracker.createdAt,
     );
-    await _db.updateTracker(updated);
-    await fetchData();
+    await _updateTrackerInStateAndDb(updated);
   }
 
   Future<void> pinTracker(Tracker tracker) async {
@@ -648,8 +807,7 @@ class AppState extends ChangeNotifier {
       pinned: !tracker.pinned,
       createdAt: tracker.createdAt,
     );
-    await _db.updateTracker(updated);
-    await fetchData();
+    await _updateTrackerInStateAndDb(updated);
   }
 
   Future<void> toggleTrackerNotification(Tracker tracker, bool enabled) async {
@@ -664,8 +822,7 @@ class AppState extends ChangeNotifier {
       pinned: tracker.pinned,
       createdAt: tracker.createdAt,
     );
-    await _db.updateTracker(updated);
-    await fetchData();
+    await _updateTrackerInStateAndDb(updated);
     
     // Sync with OS Notification system
     if (enabled && tracker.notificationRoutine != null) {
@@ -676,7 +833,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> eraseAllSchedules() async {
-    for (final tracker in trackers) {
+    for (int i = 0; i < trackers.length; i++) {
+      final tracker = trackers[i];
       if (tracker.notificationRoutine != null || tracker.notificationsEnabled) {
         final updated = Tracker(
           id: tracker.id,
@@ -689,33 +847,84 @@ class AppState extends ChangeNotifier {
           pinned: tracker.pinned,
           createdAt: tracker.createdAt,
         );
-        await _db.updateTracker(updated);
+        trackers[i] = updated;
+        try {
+          await _db.updateTracker(updated);
+        } catch (e) {
+          developer.log('Failed to erase schedules: $e', name: 'AppState');
+        }
         await NotificationService().cancelTrackerNotifications(tracker.id);
       }
     }
-    await fetchData();
+    notifyListeners();
   }
 
   Future<void> copyTracker(Tracker tracker) async {
-    await _db.addTracker(
+    final copy = Tracker(
+      id: const Uuid().v4(),
       name: '${tracker.name} (Copy)',
       description: tracker.description,
       fields: tracker.fields,
+      notificationsEnabled: false,
       categoryId: tracker.categoryId,
+      pinned: false,
+      createdAt: DateTime.now(),
     );
-    await fetchData();
+
+    trackers.insert(0, copy);
+    notifyListeners();
+
+    try {
+      final dbCopy = await _db.addTracker(
+        name: '${tracker.name} (Copy)',
+        description: tracker.description,
+        fields: tracker.fields,
+        categoryId: tracker.categoryId,
+      );
+      final index = trackers.indexWhere((t) => t.id == copy.id);
+      if (index != -1) {
+        trackers[index] = dbCopy;
+      } else {
+        trackers.insert(0, dbCopy);
+      }
+      notifyListeners();
+    } catch (e) {
+      trackers.removeWhere((t) => t.id == copy.id);
+      notifyListeners();
+      developer.log('Failed to copy tracker: $e', name: 'AppState');
+      rethrow;
+    }
   }
 
   Future<void> deleteTracker(String id) async {
-    // 🗑️ Cancel any existing alarms for this tracker ID first
     await NotificationService().cancelTrackerNotifications(id);
-    await _db.deleteTracker(id);
-    await fetchData();
+    final previousTrackers = List<Tracker>.from(trackers);
+    trackers.removeWhere((t) => t.id == id);
+    notifyListeners();
+
+    try {
+      await _db.deleteTracker(id);
+    } catch (e) {
+      developer.log('Failed to delete tracker: $e', name: 'AppState');
+      trackers = previousTrackers;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> deleteEntry(String id) async {
-    await _db.deleteEntry(id);
-    await fetchData();
+    final previousEntries = List<Entry>.from(recentEntries);
+    recentEntries.removeWhere((e) => e.id == id);
+    notifyListeners();
+
+    try {
+      await _db.deleteEntry(id);
+    } catch (e) {
+      developer.log('Failed to delete entry: $e', name: 'AppState');
+      recentEntries = previousEntries;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   // Chart Preferences
@@ -792,10 +1001,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void grantBonusAnalysis() {
-    MonetizationService.instance.grantBonusAnalysis();
-    notifyListeners();
-  }
+
 
   Future<void> incrementTrackerLimitReached() async {
     await TelemetryService().logEvent('tracker_limit_reached');

@@ -48,7 +48,6 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       final response = await _client
           .from('categories')
           .select()
-          .eq('is_deleted', false)
           .order('name', ascending: true);
       return (response as List).map((json) => Category.fromMap(json)).toList();
     } catch (e) {
@@ -58,38 +57,55 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   }
 
   @override
-  Future<Category> addCategory(String name, String emoji) async {
+  Future<Category> addCategory(String name, String icon, String color) async {
+    final userId = _userId;
     final category = Category(
       id: uuid.v4(),
+      userId: userId,
       name: name,
-      emoji: emoji,
+      icon: icon,
+      color: color,
       createdAt: DateTime.now(),
     );
     
-    final userId = _userId;
     if (userId != null) {
       final map = {
         'id': category.id,
         'name': category.name,
-        'emoji': category.emoji,
-        'is_deleted': category.isDeleted,
+        'icon': category.icon,
+        'color': category.color,
         'created_at': category.createdAt.toIso8601String(),
         'user_id': userId,
       };
       await _client.from('categories').insert(map);
     }
     
+    // Also save/sync locally to prevent lag and ensure offline access
+    await LocalDatabaseService.instance.syncCategory(category);
+    
     return category;
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    final userId = _userId;
+    if (userId != null) {
+      await _client.from('categories').delete().eq('id', id);
+    }
+    await LocalDatabaseService.instance.deleteCategory(id);
   }
 
   // ── TRACKERS (cloud: id, user_id, title, ai_schema JSONB, created_at,
   //              updated_at, free_routines_generated) ──────────────────────────
   @override
   Future<List<Tracker>> getTrackers() async {
+    final userId = _userId;
+    if (userId == null) return [];
     try {
       final response = await _client
           .from('trackers')
           .select()
+          .eq('user_id', userId)
           .order('created_at', ascending: false);
       final List<Tracker> cloudTrackers = (response as List)
           .map((json) => Tracker.fromCloudMap(json))
@@ -122,11 +138,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   @override
   Future<Tracker?> getTracker(String id) async {
+    final userId = _userId;
+    if (userId == null) return null;
     try {
       final response = await _client
           .from('trackers')
           .select()
           .eq('id', id)
+          .eq('user_id', userId)
           .maybeSingle();
       if (response == null) return null;
       final tracker = Tracker.fromCloudMap(response);
@@ -184,12 +203,19 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     final userId = _userId;
     if (userId == null) return tracker;
 
+    final String? categoryId = tracker.categoryId;
+    final bool validCatId = categoryId != null && RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(categoryId);
+
     await _client.from('trackers').update({
       'title': tracker.name,
-      'ai_schema': tracker.fields.map((f) => f.toMap()).toList(),
+      'category_id': validCatId ? categoryId : null,
+      'ai_schema': {
+        'description': tracker.description,
+        'data_points': tracker.fields.map((f) => f.toMap()).toList(),
+      },
       'free_routines_generated': tracker.freeRoutinesGenerated,
       'updated_at': DateTime.now().toIso8601String(),
-    }).eq('id', tracker.id);
+    }).eq('id', tracker.id).eq('user_id', userId);
 
     await LocalDatabaseService.instance.syncTracker(tracker);
 
@@ -204,10 +230,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   @override
   Future<int> getTrackersCount() async {
+    final userId = _userId;
+    if (userId == null) return 0;
     try {
-      return await _client
+      final response = await _client
           .from('trackers')
-          .count(CountOption.exact);
+          .select('id')
+          .eq('user_id', userId);
+      return (response as List).length;
     } catch (e) {
       developer.log('getTrackersCount error: $e', name: 'Supabase');
       return 0;
@@ -217,11 +247,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   // ── ENTRIES / TRACKER_LOGS (cloud: tracker_logs with entry_data JSONB) ─────
   @override
   Future<List<Entry>> getEntries(String trackerId) async {
+    final userId = _userId;
+    if (userId == null) return [];
     try {
       final response = await _client
           .from('tracker_logs')
           .select()
           .eq('tracker_id', trackerId)
+          .eq('user_id', userId)
           .order('created_at', ascending: false);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -238,11 +271,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     required String fieldId,
     required bool ascending,
   }) async {
+    final userId = _userId;
+    if (userId == null) return [];
     try {
       final response = await _client
           .from('tracker_logs')
           .select()
           .eq('tracker_id', trackerId)
+          .eq('user_id', userId)
           .order('entry_data->>$fieldId', ascending: ascending);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -255,11 +291,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   @override
   Future<List<Entry>> getRecentEntries() async {
+    final userId = _userId;
+    if (userId == null) return [];
     try {
       final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
       final response = await _client
           .from('tracker_logs')
           .select()
+          .eq('user_id', userId)
           .gte('created_at', sevenDaysAgo.toIso8601String())
           .order('created_at', ascending: false);
       return (response as List)
@@ -345,11 +384,16 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     final userId = _userId;
     if (userId == null) return;
     
+    if (category.isDeleted) {
+      await _client.from('categories').delete().eq('id', category.id);
+      return;
+    }
+    
     final map = {
       'id': category.id,
       'name': category.name,
-      'emoji': category.emoji,
-      'is_deleted': category.isDeleted,
+      'icon': category.icon,
+      'color': category.color,
       'created_at': category.createdAt.toIso8601String(),
       'user_id': userId,
     };

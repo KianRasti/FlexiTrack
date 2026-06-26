@@ -10,6 +10,8 @@ import '../models/models.dart';
 import '../providers/app_state.dart';
 import '../utils/theme.dart';
 import '../services/purchases_service.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class LogHistoryScreen extends StatefulWidget {
   final Tracker tracker;
@@ -641,8 +643,9 @@ class _LogHistoryScreenState extends State<LogHistoryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to share: $e')),
+        FlexiUI.showErrorSnackBar(
+          context,
+          message: 'Failed to share: ${ErrorMapper.map(e)}',
         );
       }
     }
@@ -696,8 +699,9 @@ class _LogHistoryScreenState extends State<LogHistoryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save photo: $e')),
+        FlexiUI.showErrorSnackBar(
+          context,
+          message: 'Failed to save photo: ${ErrorMapper.map(e)}',
         );
       }
     }

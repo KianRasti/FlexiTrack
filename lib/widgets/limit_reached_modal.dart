@@ -150,6 +150,12 @@ class __EmailWaitlistBottomSheetState extends State<_EmailWaitlistBottomSheet> {
   bool isSubmitting = false;
 
   @override
+  void dispose() {
+    emailController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;

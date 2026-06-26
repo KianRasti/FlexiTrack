@@ -7,13 +7,13 @@ import '../services/database_service.dart';
 import '../utils/theme.dart';
 import 'package:flutter/services.dart';
 import '../services/purchases_service.dart';
+import '../widgets/create_category_bottom_sheet.dart';
 
 class SchemaEditorScreen extends StatefulWidget {
   final Tracker? tracker;
   final String? initialSchema;
 
-  const SchemaEditorScreen({Key? key, this.tracker, this.initialSchema})
-    : super(key: key);
+  const SchemaEditorScreen({super.key, this.tracker, this.initialSchema});
 
   @override
   State<SchemaEditorScreen> createState() => _SchemaEditorScreenState();
@@ -27,11 +27,13 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
   final TextEditingController _descController = TextEditingController();
 
   List<dynamic> _dataPoints = [];
+  String? _selectedCategory;
 
   @override
   void initState() {
     super.initState();
     final fields = widget.tracker?.fields ?? [];
+    _selectedCategory = widget.tracker?.categoryId;
     schema = {
       'tracker_name': widget.tracker?.name ?? 'New Tracker',
       'description': widget.tracker?.description ?? '',
@@ -44,13 +46,24 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
         schema['description']?.toString() ?? widget.tracker?.description ?? '';
     if (schema['data_points'] != null) {
       _dataPoints = List.from(schema['data_points']);
+      final Set<String> seenIds = {};
+      for (int i = 0; i < _dataPoints.length; i++) {
+        final Map<String, dynamic> dp = Map<String, dynamic>.from(_dataPoints[i]);
+        String fieldId = dp['id']?.toString() ?? '';
+        if (fieldId.isEmpty || seenIds.contains(fieldId)) {
+          fieldId = 'field_${i}_${DateTime.now().millisecondsSinceEpoch}';
+          dp['id'] = fieldId;
+          _dataPoints[i] = dp;
+        }
+        seenIds.add(fieldId);
+      }
     }
   }
 
   void _addField() {
     setState(() {
-      _dataPoints.add({
-        'id': 'field_\${DateTime.now().millisecondsSinceEpoch}',
+      _dataPoints.insert(0, {
+        'id': 'field_${DateTime.now().millisecondsSinceEpoch}_${_dataPoints.length}',
         'label': 'New Field',
         'type': 'number',
       });
@@ -95,7 +108,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
       fields: _dataPoints.map((dp) => TrackerField.fromMap(dp as Map<String, dynamic>)).toList(),
       notificationRoutine: widget.tracker!.notificationRoutine,
       notificationsEnabled: widget.tracker!.notificationsEnabled,
-      categoryId: widget.tracker!.categoryId,
+      categoryId: _selectedCategory,
       pinned: widget.tracker!.pinned,
       createdAt: widget.tracker!.createdAt,
     );
@@ -113,6 +126,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appState = Provider.of<AppState>(context);
 
     return Scaffold(
       backgroundColor: isDark
@@ -180,6 +194,82 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                 ),
               ),
             ),
+            if (widget.tracker != null) ...[
+              const SizedBox(height: 24),
+              Text(
+                'CATEGORY',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.2,
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Uncategorized'),
+                      selected: _selectedCategory == null,
+                      onSelected: (selected) {
+                        if (selected) {
+                          setState(() => _selectedCategory = null);
+                        }
+                      },
+                      avatar: const Icon(Icons.category, size: 16),
+                      selectedColor: colors.primary,
+                      labelStyle: TextStyle(
+                        color: _selectedCategory == null ? Colors.white : null,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ...appState.categories.map((c) {
+                      final catColor = _parseColor(c.color);
+                      final catIcon = _getCategoryIcon(c.icon);
+                      final isSelected = _selectedCategory == c.id;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8.0),
+                        child: ChoiceChip(
+                          label: Text(c.name),
+                          selected: isSelected,
+                          onSelected: (selected) {
+                            if (selected) {
+                              setState(() => _selectedCategory = c.id);
+                            }
+                          },
+                          avatar: Icon(
+                            catIcon,
+                            size: 16,
+                            color: isSelected ? Colors.white : catColor,
+                          ),
+                          selectedColor: catColor,
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : null,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                      );
+                    }),
+                    ActionChip(
+                      avatar: const Icon(Icons.add, size: 16),
+                      label: const Text('Custom'),
+                      onPressed: _showCreateCategoryBottomSheet,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 32),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -373,5 +463,60 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
 
   void _showProPaywall(BuildContext context) {
     attemptProAction(context, () {});
+  }
+
+  void _showCreateCategoryBottomSheet() {
+    attemptProAction(context, () {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) => const CreateCategoryBottomSheet(),
+      ).then((newCategory) {
+        if (newCategory != null && newCategory is Category) {
+          setState(() {
+            _selectedCategory = newCategory.id;
+          });
+        }
+      });
+    });
+  }
+
+  IconData _getCategoryIcon(String iconName) {
+    switch (iconName) {
+      case 'health':
+        return Icons.favorite;
+      case 'finance':
+        return Icons.attach_money;
+      case 'productivity':
+        return Icons.task_alt;
+      case 'fitness':
+        return Icons.fitness_center;
+      case 'hobbies':
+        return Icons.palette;
+      case 'home':
+        return Icons.home;
+      case 'book':
+        return Icons.book;
+      case 'run':
+        return Icons.directions_run;
+      case 'food':
+        return Icons.fastfood;
+      case 'spa':
+        return Icons.spa;
+      default:
+        return Icons.category;
+    }
+  }
+
+  Color _parseColor(String hexStr) {
+    try {
+      final buffer = StringBuffer();
+      if (hexStr.length == 6 || hexStr.length == 7) buffer.write('ff');
+      buffer.write(hexStr.replaceFirst('#', ''));
+      return Color(int.parse(buffer.toString(), radix: 16));
+    } catch (_) {
+      return Colors.grey;
+    }
   }
 }

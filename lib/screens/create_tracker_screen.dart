@@ -7,12 +7,16 @@ import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../utils/theme.dart';
 import 'schema_editor_screen.dart';
+import '../widgets/create_category_bottom_sheet.dart';
 import '../widgets/limit_reached_modal.dart';
 import '../services/ad_service.dart';
+import '../services/monetization_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/models.dart';
 import 'login_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
   const CreateTrackerScreen({Key? key}) : super(key: key);
@@ -120,9 +124,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       });
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to generate: $error')));
+      FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(error));
       setState(() {
         // Revert the prompt so they don't lose their typing
         _promptController.text = prompt;
@@ -141,9 +143,16 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     final appState = Provider.of<AppState>(context, listen: false);
 
     if (appState.trackers.length >= 3 && !appState.isPro) {
-      attemptProAction(context, () {
-        _executeSave();
-      });
+      if (!mounted) return;
+      await showPremiumUpgradeDialog(
+        context: context,
+        title: 'Limit Reached',
+        body: 'You\'ve reached the limit of 3 active trackers on the Free tier.',
+        limitText: 'Trackers Limit: ${appState.trackers.length} / ${MonetizationService.maxFreeTrackers} used',
+        onUpgradeSuccess: () {
+          _executeSave();
+        },
+      );
     } else {
       _executeSave();
     }
@@ -191,11 +200,64 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error saving tracker: $e')),
-      );
+      FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
     } finally {
       setState(() => _loading = false);
+    }
+  }
+
+  void _showCreateCategoryBottomSheet() {
+    attemptProAction(context, () {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) => const CreateCategoryBottomSheet(),
+      ).then((newCategory) {
+        if (newCategory != null && newCategory is Category) {
+          setState(() {
+            _selectedCategory = newCategory.id;
+          });
+        }
+      });
+    });
+  }
+
+  IconData _getCategoryIcon(String iconName) {
+    switch (iconName) {
+      case 'health':
+        return Icons.favorite;
+      case 'finance':
+        return Icons.attach_money;
+      case 'productivity':
+        return Icons.task_alt;
+      case 'fitness':
+        return Icons.fitness_center;
+      case 'hobbies':
+        return Icons.palette;
+      case 'home':
+        return Icons.home;
+      case 'book':
+        return Icons.book;
+      case 'run':
+        return Icons.directions_run;
+      case 'food':
+        return Icons.fastfood;
+      case 'spa':
+        return Icons.spa;
+      default:
+        return Icons.category;
+    }
+  }
+
+  Color _parseColor(String hexStr) {
+    try {
+      final buffer = StringBuffer();
+      if (hexStr.length == 6 || hexStr.length == 7) buffer.write('ff');
+      buffer.write(hexStr.replaceFirst('#', ''));
+      return Color(int.parse(buffer.toString(), radix: 16));
+    } catch (_) {
+      return Colors.grey;
     }
   }
 
@@ -544,36 +606,68 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: _selectedCategory,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: isDark
-                              ? Colors.grey[800]
-                              : Colors.grey[50],
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: null,
-                            child: Text('Uncategorized'),
-                          ),
-                          ...appState.categories.map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text('${c.emoji} ${c.name}'),
+                      SizedBox(
+                        height: 48,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Uncategorized'),
+                              selected: _selectedCategory == null,
+                              onSelected: (selected) {
+                                if (selected) {
+                                  setState(() => _selectedCategory = null);
+                                }
+                              },
+                              avatar: const Icon(Icons.category, size: 16),
+                              selectedColor: colors.primary,
+                              labelStyle: TextStyle(
+                                color: _selectedCategory == null ? Colors.white : null,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
                             ),
-                          ),
-                        ],
-                        onChanged: (val) =>
-                            setState(() => _selectedCategory = val),
+                            const SizedBox(width: 8),
+                            ...appState.categories.map((c) {
+                              final catColor = _parseColor(c.color);
+                              final catIcon = _getCategoryIcon(c.icon);
+                              final isSelected = _selectedCategory == c.id;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8.0),
+                                child: ChoiceChip(
+                                  label: Text(c.name),
+                                  selected: isSelected,
+                                  onSelected: (selected) {
+                                    if (selected) {
+                                      setState(() => _selectedCategory = c.id);
+                                    }
+                                  },
+                                  avatar: Icon(
+                                    catIcon, 
+                                    size: 16, 
+                                    color: isSelected ? Colors.white : catColor
+                                  ),
+                                  selectedColor: catColor,
+                                  labelStyle: TextStyle(
+                                    color: isSelected ? Colors.white : null,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
+                              );
+                            }),
+                            ActionChip(
+                              avatar: const Icon(Icons.add, size: 16),
+                              label: const Text('Custom'),
+                              onPressed: _showCreateCategoryBottomSheet,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Row(
@@ -755,3 +849,5 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     );
   }
 }
+
+

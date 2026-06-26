@@ -3,7 +3,8 @@ import '../models/models.dart';
 abstract class BaseDatabaseService {
   // Categories
   Future<List<Category>> getCategories();
-  Future<Category> addCategory(String name, String emoji);
+  Future<Category> addCategory(String name, String icon, String color);
+  Future<void> deleteCategory(String id);
   
   // Trackers
   Future<List<Tracker>> getTrackers();

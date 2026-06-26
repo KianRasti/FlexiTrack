@@ -9,12 +9,15 @@ import '../widgets/feedback_modal.dart';
 import 'settings_screen.dart';
 import 'login_screen.dart';
 import '../services/purchases_service.dart';
+import '../services/monetization_service.dart';
 import '../services/auth_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/user_profile.dart';
 import 'package:dice_bear/dice_bear.dart';
 import '../utils/avatar_assets.dart';
 import 'package:intl/intl.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -163,9 +166,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        FlexiUI.showErrorSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
+          message: 'Failed to pick image: ${ErrorMapper.map(e)}',
+        );
       }
     }
   }
@@ -284,8 +288,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     }
                   } catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Logout failed: $e')),
+                      FlexiUI.showErrorSnackBar(
+                        context,
+                        message: 'Logout failed: ${ErrorMapper.map(e)}',
                       );
                     }
                   }
@@ -353,10 +358,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           // Sync the controller if not actively editing so it matches live DB data
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
             if (!_isEditing && displayProfile != null) {
               final liveDisplayName = displayProfile.displayName;
               if (liveDisplayName != null && _displayNameController.text != liveDisplayName) {
                 _displayNameController.text = liveDisplayName;
+              }
+
+              final liveAvatar = displayProfile.avatarUrl;
+              if (liveAvatar != null && liveAvatar.isNotEmpty && _currentAvatar != liveAvatar) {
+                setState(() {
+                  _currentAvatar = liveAvatar;
+                });
+              }
+
+              final liveAvatarState = displayProfile.avatarState;
+              if (liveAvatarState != null && liveAvatarState.isNotEmpty) {
+                bool needsStateUpdate = false;
+                for (var key in liveAvatarState.keys) {
+                  if (_avatarState[key] != liveAvatarState[key].toString()) {
+                    needsStateUpdate = true;
+                    break;
+                  }
+                }
+                if (!needsStateUpdate) {
+                  for (var key in _avatarState.keys) {
+                    if (key != 'seed' && liveAvatarState[key] == null) {
+                      continue;
+                    }
+                    if (liveAvatarState[key]?.toString() != _avatarState[key]) {
+                      needsStateUpdate = true;
+                      break;
+                    }
+                  }
+                }
+
+                if (needsStateUpdate) {
+                  setState(() {
+                    _avatarState.clear();
+                    _avatarState.addAll(Map<String, String>.from(
+                      liveAvatarState.map((k, v) => MapEntry(k, v.toString())),
+                    ));
+                  });
+                }
               }
             }
           });
@@ -845,6 +889,104 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ? 'You have full access to cloud sync, unlimited AI analysis, and all premium features.'
                           : 'Unlock cloud sync, unlimited AI analysis, and unlimited active trackers.',
                       style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          width: 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'TIER DETAILS & LIMITS',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 10,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Active Trackers',
+                                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
+                              ),
+                              Text(
+                                appState.isPro 
+                                    ? '$trackerCount / Unlimited' 
+                                    : '$trackerCount / ${MonetizationService.maxFreeTrackers}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: appState.isPro 
+                                  ? 1.0 
+                                  : (trackerCount / MonetizationService.maxFreeTrackers).clamp(0.0, 1.0),
+                              backgroundColor: Colors.white.withValues(alpha: 0.2),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                appState.isPro 
+                                    ? Colors.greenAccent 
+                                    : (trackerCount >= MonetizationService.maxFreeTrackers ? Colors.orangeAccent : Colors.white),
+                              ),
+                              minHeight: 6,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'AI Analyses Generated',
+                                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
+                              ),
+                              Text(
+                                appState.isPro 
+                                    ? '${appState.freeAnalysesUsed} / Unlimited' 
+                                    : '${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: appState.isPro 
+                                  ? 1.0 
+                                  : (appState.freeAnalysesUsed / MonetizationService.maxFreeAnalysesPerMonth).clamp(0.0, 1.0),
+                              backgroundColor: Colors.white.withValues(alpha: 0.2),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                appState.isPro 
+                                    ? Colors.greenAccent 
+                                    : (appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth ? Colors.orangeAccent : Colors.white),
+                              ),
+                              minHeight: 6,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (!appState.isPro)

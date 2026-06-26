@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../services/sync_engine.dart';
 import '../services/telemetry_service.dart';
+import '../utils/error_mapper.dart';
 
 class SubscriptionPage extends StatelessWidget {
   final String featureName;
@@ -254,7 +255,7 @@ class SubscriptionPage extends StatelessWidget {
     } catch (e) {
       if (context.mounted) {
         Navigator.pop(context); // Close loading
-        FlexiUI.showErrorSnackBar(context, message: 'Upgrade failed: $e');
+        FlexiUI.showErrorSnackBar(context, message: 'Upgrade failed: ${ErrorMapper.map(e)}');
       }
     }
   }

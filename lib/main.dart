@@ -150,7 +150,7 @@ class _MainLayoutState extends State<MainLayout> {
             ),
             child: SingleChildScrollView(
               child: Padding(
-                padding: const EdgeInsets.all(24.0),
+                padding: const EdgeInsets.all(16.0),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -170,13 +170,13 @@ class _MainLayoutState extends State<MainLayout> {
                         borderRadius: BorderRadius.circular(20),
                         child: Image.asset(
                           'assets/icons/icon.png',
-                          width: 80,
-                          height: 80,
+                          width: 64,
+                          height: 64,
                           fit: BoxFit.cover,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     // Title
                     const Text(
                       'Welcome to FlexiTrack',
@@ -198,7 +198,7 @@ class _MainLayoutState extends State<MainLayout> {
                       ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     // Description
                     Text(
                       'Before we begin setting up your trackers and AI analytics, please read and agree to our Terms of Service & Privacy Policy.',
@@ -209,7 +209,7 @@ class _MainLayoutState extends State<MainLayout> {
                       ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     // Sleek URL Link Widget
                     Material(
                       color: Colors.transparent,
@@ -226,7 +226,7 @@ class _MainLayoutState extends State<MainLayout> {
                           }
                         },
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -235,14 +235,17 @@ class _MainLayoutState extends State<MainLayout> {
                                 size: 18,
                                 color: colors.primary,
                               ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Read Terms & Privacy Policy',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: colors.primary,
-                                  decoration: TextDecoration.underline,
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Read Terms & Privacy Policy',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: colors.primary,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -256,7 +259,7 @@ class _MainLayoutState extends State<MainLayout> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                     // Sleek Acceptance Buttons
                     Row(
                       children: [
@@ -271,7 +274,7 @@ class _MainLayoutState extends State<MainLayout> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),
                               ),
-                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
                             child: Text(
                               'Decline',
@@ -309,7 +312,7 @@ class _MainLayoutState extends State<MainLayout> {
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(16),
                                 ),
-                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
                                 elevation: 0,
                               ),
                               child: const Text(

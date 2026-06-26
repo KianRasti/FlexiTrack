@@ -10,7 +10,10 @@ import '../utils/theme.dart';
 import '../widgets/analysis_history_modal.dart';
 import '../utils/constants.dart';
 import '../services/ad_service.dart';
+import '../services/monetization_service.dart';
 import 'package:intl/intl.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -25,6 +28,56 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   Map<String, dynamic>? _analysis;
   DateTime? _analysisDate;
   bool _showDeepDive = false;
+
+  Future<void> _handleAnalysisRequest(BuildContext context, VoidCallback onGranted) async {
+    final appState = Provider.of<AppState>(context, listen: false);
+    if (appState.isPro) {
+      onGranted();
+      return;
+    }
+
+    if (appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth) {
+      if (!mounted) return;
+      await showPremiumUpgradeDialog(
+        context: context,
+        title: 'Limit Reached',
+        body: 'You\'ve reached the limit of 5 free AI analyses this month.',
+        limitText: 'Monthly Limit: ${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth} used',
+        onUpgradeSuccess: onGranted,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    await showPremiumUpgradeDialog(
+      context: context,
+      title: 'AI Analysis',
+      body: 'Watch a short video ad to generate this AI analysis.',
+      limitText: 'Monthly Limit: ${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth} used',
+      actionButtonText: 'Watch Ad',
+      onActionPressed: () async {
+        if (!mounted) return;
+        final bool adSuccess = await AdService.instance.showRewardedAd(
+          onRewardEarned: () {
+            appState.logAdWatched('ai_analysis_bypass');
+          },
+          onFailed: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('No ads available currently. Please try again later or upgrade.'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          },
+        );
+
+        if (adSuccess) {
+          onGranted();
+        }
+      },
+      onUpgradeSuccess: onGranted,
+    );
+  }
 
   final Map<String, String> _timeRangeLabels = {
     "7d": "7 Days",
@@ -82,28 +135,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         return;
       }
 
-    // Check analysis limits (4 per month)
-    if (!appState.isPro) {
-      if (!appState.canGenerateAnalysis) {
-        final bool adSuccess = await AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            appState.grantBonusAnalysis();
-            appState.logAdWatched('ai_analysis_bypass');
-          },
-          onFailed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No ads available currently. Please try again later or upgrade.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          },
-        );
-        if (!adSuccess) {
-          setState(() => _loading = false);
-          return;
-        }
-      }
+    // Safety check limit
+    if (!appState.isPro && appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Monthly limit of 5 analyses reached. Please upgrade to Pro.")),
+      );
+      setState(() => _loading = false);
+      return;
     }
 
       // 1. Fetch trackers and entries
@@ -179,9 +217,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Analysis failed: $e')));
+      FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -218,7 +254,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   ? null
                   : (selected) {
                       if (selected) {
-                        attemptProAction(context, () {
+                        _handleAnalysisRequest(context, () {
                           _fetchAndAnalyze(range);
                         });
                       }
@@ -265,7 +301,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             onPressed: _loading
                 ? null
                 : () {
-                    attemptProAction(context, () {
+                    _handleAnalysisRequest(context, () {
                       _fetchAndAnalyze(_timeRange, force: true);
                     });
                   },
@@ -325,7 +361,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     const SizedBox(height: 32),
                     ElevatedButton.icon(
                       onPressed: () {
-                        attemptProAction(context, () {
+                        _handleAnalysisRequest(context, () {
                           _fetchAndAnalyze(_timeRange);
                         });
                       },

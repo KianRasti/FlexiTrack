@@ -12,6 +12,8 @@ import 'tracker_view_screen.dart';
 import '../widgets/limit_reached_modal.dart';
 import '../services/ad_service.dart';
 import 'dart:developer' as developer;
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -43,6 +45,19 @@ class _HomeScreenState extends State<HomeScreen> {
           t.description.toLowerCase().contains(_searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     }).toList()..sort((a, b) => (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0));
+
+    final Map<String, List<Tracker>> groupedFiltered = {};
+    for (var tracker in filteredTrackers) {
+      final cat = appState.categories.firstWhere(
+        (c) => c.id == tracker.categoryId,
+        orElse: () => Category(id: '', name: 'Uncategorized', icon: 'other', color: '#9E9E9E', createdAt: DateTime.now())
+      );
+      final catName = cat.name.isEmpty ? 'Uncategorized' : cat.name;
+      if (!groupedFiltered.containsKey(catName)) {
+        groupedFiltered[catName] = [];
+      }
+      groupedFiltered[catName]!.add(tracker);
+    }
 
     // Calculate weekly summary chart data
     final today = DateTime.now();
@@ -298,6 +313,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           c.id,
                           c.name,
                           _activeCategory == c.id,
+                          icon: _getCategoryIcon(c.icon),
+                          color: _parseColor(c.color),
                         ),
                       ),
                     ],
@@ -317,16 +334,75 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   )
-                else
-                  ...filteredTrackers.map((tracker) {
-                    final cat = appState.categories
-                        .where((c) => c.id == tracker.categoryId)
-                        .firstOrNull;
-                    return SwipeableTrackerCard(
-                      tracker: tracker,
-                      category: cat,
-                    );
+                else ...[
+                  ...appState.categories.where((c) => groupedFiltered.containsKey(c.name)).expand((c) {
+                    final trackersInCat = groupedFiltered[c.name]!;
+                    final catColor = _parseColor(c.color);
+                    final catIcon = _getCategoryIcon(c.icon);
+                    return [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12.0),
+                        child: Row(
+                          children: [
+                            Icon(catIcon, color: catColor, size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              c.name.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: catColor,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Divider(
+                                color: catColor.withValues(alpha: 0.2),
+                                thickness: 1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ...trackersInCat.map((tracker) => SwipeableTrackerCard(
+                        tracker: tracker,
+                        category: c,
+                      )),
+                    ];
                   }),
+                  if (groupedFiltered.containsKey('Uncategorized')) ...[
+                    Padding(
+                       padding: const EdgeInsets.symmetric(vertical: 12.0),
+                       child: Row(
+                         children: [
+                           const Icon(Icons.category, color: Colors.grey, size: 18),
+                           const SizedBox(width: 8),
+                           Text(
+                             'UNCATEGORIZED',
+                             style: TextStyle(
+                               fontSize: 12,
+                               fontWeight: FontWeight.bold,
+                               color: isDark ? Colors.grey[400] : Colors.grey[600],
+                               letterSpacing: 1.1,
+                             ),
+                           ),
+                           const SizedBox(width: 8),
+                           Expanded(
+                             child: Divider(
+                               color: isDark ? Colors.grey[800] : Colors.grey[300],
+                               thickness: 1,
+                             ),
+                           ),
+                         ],
+                       ),
+                     ),
+                    ...groupedFiltered['Uncategorized']!.map((tracker) => SwipeableTrackerCard(
+                      tracker: tracker,
+                      category: null,
+                    )),
+                  ],
+                ],
 
                 const SizedBox(height: 80), // Padding for bottom nav
               ],
@@ -337,15 +413,24 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCategoryChip(String id, String label, bool isActive) {
+  Widget _buildCategoryChip(String id, String label, bool isActive, {IconData? icon, Color? color}) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     return Padding(
       padding: const EdgeInsets.only(right: 8.0),
       child: ChoiceChip(
         label: Text(label),
         selected: isActive,
-        onSelected: (_) => setState(() => _activeCategory = id),
-        selectedColor: colors.primary,
+        onSelected: (_) {
+          setState(() {
+            if (_activeCategory == id) {
+              _activeCategory = 'all';
+            } else {
+              _activeCategory = id;
+            }
+          });
+        },
+        selectedColor: color ?? colors.primary,
+        avatar: icon != null ? Icon(icon, size: 14, color: isActive ? Colors.white : color) : null,
         labelStyle: TextStyle(color: isActive ? Colors.white : null),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -366,30 +451,8 @@ class SwipeableTrackerCard extends StatelessWidget {
     final appState = Provider.of<AppState>(context, listen: false);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final nameLower = (category?.name ?? '').toLowerCase();
-    Color iconBg = Colors.grey[200]!;
-
-    if (nameLower.contains('health') || nameLower.contains('fitness')) {
-      iconBg = Colors.orange[100]!;
-    } else if (nameLower.contains('finance') || nameLower.contains('money')) {
-      iconBg = Colors.green[100]!;
-    } else if (nameLower.contains('hobby') ||
-        nameLower.contains('hobbies') ||
-        nameLower.contains('read')) {
-      iconBg = Colors.purple[100]!;
-    } else if (nameLower.contains('work') || nameLower.contains('productiv')) {
-      iconBg = Colors.blue[100]!;
-    } else if (nameLower.contains('food') || nameLower.contains('diet')) {
-      iconBg = Colors.pink[100]!;
-    } else if (nameLower.contains('mood') || nameLower.contains('journal')) {
-      iconBg = Colors.indigo[100]!;
-    }
-
-    if (isDark) {
-      iconBg = iconBg.withValues(alpha: 0.3);
-    }
-
-    final emojiStr = category?.emoji ?? '📊';
+    final catColor = category != null ? _parseColor(category!.color) : Colors.grey;
+    final catIcon = category != null ? _getCategoryIcon(category!.icon) : Icons.category;
 
     final today = DateTime.now();
     final last7Days = List.generate(
@@ -429,9 +492,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                     ),
                   );
                 } catch (e) {
-                  scaffoldMessenger.showSnackBar(
-                    SnackBar(content: Text('Error copying tracker: $e')),
-                  );
+                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
                 }
                 return;
               }
@@ -466,9 +527,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                     ),
                   );
                 } catch (e) {
-                  scaffoldMessenger.showSnackBar(
-                    SnackBar(content: Text('Error copying tracker: $e')),
-                  );
+                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
                 }
               }
             },
@@ -574,13 +633,14 @@ class SwipeableTrackerCard extends StatelessWidget {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: iconBg,
+                            color: catColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Center(
-                            child: Text(
-                              emojiStr,
-                              style: const TextStyle(fontSize: 24),
+                            child: Icon(
+                              catIcon,
+                              color: catColor,
+                              size: 24,
                             ),
                           ),
                         ),
@@ -715,5 +775,43 @@ class SwipeableTrackerCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+IconData _getCategoryIcon(String iconName) {
+  switch (iconName) {
+    case 'health':
+      return Icons.favorite;
+    case 'finance':
+      return Icons.attach_money;
+    case 'productivity':
+      return Icons.task_alt;
+    case 'fitness':
+      return Icons.fitness_center;
+    case 'hobbies':
+      return Icons.palette;
+    case 'home':
+      return Icons.home;
+    case 'book':
+      return Icons.book;
+    case 'run':
+      return Icons.directions_run;
+    case 'food':
+      return Icons.fastfood;
+    case 'spa':
+      return Icons.spa;
+    default:
+      return Icons.category;
+  }
+}
+
+Color _parseColor(String hexStr) {
+  try {
+    final buffer = StringBuffer();
+    if (hexStr.length == 6 || hexStr.length == 7) buffer.write('ff');
+    buffer.write(hexStr.replaceFirst('#', ''));
+    return Color(int.parse(buffer.toString(), radix: 16));
+  } catch (_) {
+    return Colors.grey;
   }
 }

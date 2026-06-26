@@ -13,7 +13,7 @@ class MonetizationService {
 
   // Tier Limits
   static const int maxFreeTrackers = 3;
-  static const int maxFreeAnalysesPerMonth = 4;
+  static const int maxFreeAnalysesPerMonth = 5;
 
   bool _isPro = false;
   int _freeAnalysesUsed = 0;
@@ -33,7 +33,7 @@ class MonetizationService {
         return currentCount < (maxFreeTrackers + bonusTrackers);
       
       case MonetizationFeature.aiAnalysis:
-        return (_freeAnalysesUsed - bonusAnalyses) < maxFreeAnalysesPerMonth;
+        return _freeAnalysesUsed < maxFreeAnalysesPerMonth;
       
       case MonetizationFeature.customNotification:
         // Custom notifications might be a pro-only feature
@@ -52,7 +52,7 @@ class MonetizationService {
       case MonetizationFeature.createTracker:
         return currentCount >= (maxFreeTrackers + bonusTrackers);
       case MonetizationFeature.aiAnalysis:
-        return (_freeAnalysesUsed - bonusAnalyses) >= maxFreeAnalysesPerMonth;
+        return _freeAnalysesUsed >= maxFreeAnalysesPerMonth;
       default:
         return true;
     }
@@ -60,10 +60,8 @@ class MonetizationService {
 
   // Reward / Bypass logic
   int bonusTrackers = 0;
-  int bonusAnalyses = 0;
 
   void grantBonusTracker() => bonusTrackers++;
-  void grantBonusAnalysis() => bonusAnalyses++;
 
   // Trackers used
   Future<int> get trackersCount async {

@@ -27,8 +27,12 @@ class DatabaseService implements BaseDatabaseService {
   Future<List<Category>> getCategories() => _activeService.getCategories();
 
   @override
-  Future<Category> addCategory(String name, String emoji) =>
-      _activeService.addCategory(name, emoji);
+  Future<Category> addCategory(String name, String icon, String color) =>
+      _activeService.addCategory(name, icon, color);
+
+  @override
+  Future<void> deleteCategory(String id) =>
+      _activeService.deleteCategory(id);
 
   @override
   Future<List<Tracker>> getTrackers() => _activeService.getTrackers();

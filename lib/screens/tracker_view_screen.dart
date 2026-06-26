@@ -11,6 +11,8 @@ import '../models/models.dart';
 import '../utils/theme.dart';
 import 'notification_builder_screen.dart';
 import 'log_history_screen.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class TrackerViewScreen extends StatefulWidget {
   final Tracker tracker;
@@ -237,9 +239,12 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         ).showSnackBar(const SnackBar(content: Text('Entry saved!')));
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to save entry: \$e')));
+      if (mounted) {
+        FlexiUI.showErrorSnackBar(
+          context,
+          message: 'Failed to save entry: ${ErrorMapper.map(e)}',
+        );
+      }
     } finally {
       setState(() => _submitting = false);
     }

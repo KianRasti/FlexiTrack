@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 import 'base_database_service.dart';
 
@@ -23,7 +24,7 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     return await openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
@@ -94,6 +95,19 @@ class LocalDatabaseService implements BaseDatabaseService {
     if (oldVersion < 10) {
       await db.execute('ALTER TABLE categories ADD COLUMN is_deleted BOOLEAN DEFAULT 0');
     }
+    if (oldVersion < 11) {
+      await db.execute('ALTER TABLE categories ADD COLUMN user_id TEXT');
+      await db.execute('ALTER TABLE categories ADD COLUMN icon TEXT');
+      await db.execute('ALTER TABLE categories ADD COLUMN color TEXT');
+
+      // Migrate existing categories
+      await db.execute("UPDATE categories SET icon = 'health', color = '#4CAF50' WHERE emoji = '🍀' OR name = 'Health'");
+      await db.execute("UPDATE categories SET icon = 'finance', color = '#85bb65' WHERE emoji = '💰' OR name = 'Finance'");
+      await db.execute("UPDATE categories SET icon = 'productivity', color = '#2196F3' WHERE emoji = '🎯' OR name = 'Productivity'");
+      await db.execute("UPDATE categories SET icon = 'fitness', color = '#FF9800' WHERE emoji = '💪' OR name = 'Fitness'");
+      await db.execute("UPDATE categories SET icon = 'hobbies', color = '#9C27B0' WHERE emoji = '🎨' OR name = 'Hobbies'");
+      await db.execute("UPDATE categories SET icon = 'other', color = '#9E9E9E' WHERE icon IS NULL OR icon = ''");
+    }
   }
 
   Future _onConfigure(Database db) async {
@@ -104,8 +118,10 @@ class LocalDatabaseService implements BaseDatabaseService {
     await db.execute('''
       CREATE TABLE categories (
         id TEXT PRIMARY KEY,
+        user_id TEXT,
         name TEXT NOT NULL,
-        emoji TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        color TEXT NOT NULL,
         is_deleted BOOLEAN DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
@@ -183,33 +199,38 @@ class LocalDatabaseService implements BaseDatabaseService {
     // Seed Categories
     final batch = db.batch();
     batch.insert('categories', {
-      'id': uuid.v4(),
+      'id': 'd3b07384-d113-4956-a5cc-e07e8ef6e611',
       'name': 'Health',
-      'emoji': '🍀',
+      'icon': 'health',
+      'color': '#4CAF50',
       'created_at': DateTime.now().toIso8601String(),
     });
     batch.insert('categories', {
-      'id': uuid.v4(),
+      'id': 'a2b25112-a123-4b68-b789-f07a8df6e622',
       'name': 'Finance',
-      'emoji': '💰',
+      'icon': 'finance',
+      'color': '#85bb65',
       'created_at': DateTime.now().toIso8601String(),
     });
     batch.insert('categories', {
-      'id': uuid.v4(),
+      'id': 'c1b18113-c123-4c68-c789-d07c8df6e633',
       'name': 'Productivity',
-      'emoji': '🎯',
+      'icon': 'productivity',
+      'color': '#2196F3',
       'created_at': DateTime.now().toIso8601String(),
     });
     batch.insert('categories', {
-      'id': uuid.v4(),
+      'id': 'b1b17114-b123-4d68-d789-b07b8df6e644',
       'name': 'Fitness',
-      'emoji': '💪',
+      'icon': 'fitness',
+      'color': '#FF9800',
       'created_at': DateTime.now().toIso8601String(),
     });
     batch.insert('categories', {
-      'id': uuid.v4(),
+      'id': 'e1b19115-e123-4e68-e789-e07e8df6e655',
       'name': 'Hobbies',
-      'emoji': '🎨',
+      'icon': 'hobbies',
+      'color': '#9C27B0',
       'created_at': DateTime.now().toIso8601String(),
     });
     await batch.commit(noResult: true);
@@ -227,16 +248,41 @@ class LocalDatabaseService implements BaseDatabaseService {
   }
 
   @override
-  Future<Category> addCategory(String name, String emoji) async {
+  Future<Category> addCategory(String name, String icon, String color) async {
     final db = await database;
+    final userId = Supabase.instance.client.auth.currentUser?.id;
     final category = Category(
       id: uuid.v4(),
+      userId: userId,
       name: name,
-      emoji: emoji,
+      icon: icon,
+      color: color,
       createdAt: DateTime.now(),
     );
     await db.insert('categories', category.toMap());
     return category;
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    final db = await database;
+    await db.update(
+      'categories',
+      {'is_deleted': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<List<String>> getDeletedCategories() async {
+    final db = await database;
+    final result = await db.query('categories', columns: ['id'], where: 'is_deleted = 1');
+    return result.map((row) => row['id'] as String).toList();
+  }
+
+  Future<void> permanentlyDeleteCategory(String id) async {
+    final db = await database;
+    await db.delete('categories', where: 'id = ?', whereArgs: [id]);
   }
 
   @override

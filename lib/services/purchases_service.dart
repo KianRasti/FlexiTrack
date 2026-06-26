@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
+import '../utils/theme.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -46,15 +47,33 @@ class PurchasesService {
   }
 }
 
-Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) async {
-  final appState = Provider.of<AppState>(context, listen: false);
+Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
+  try {
+    // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
+    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro_tier");
 
-  if (appState.isPro) {
-    // They are already Pro, just run the feature!
-    onSuccess();
-    return;
+    // Check if the user successfully completed a test purchase in the sandbox or is already Pro
+    if (paywallResult == PaywallResult.purchased || 
+        paywallResult == PaywallResult.restored ||
+        paywallResult == PaywallResult.notPresented) {
+      
+      // Update your local state immediately
+      if (context.mounted) {
+        Provider.of<AppState>(context, listen: false).toggleProStatus(true);
+      }
+      
+      // Run the feature they originally tapped
+      onSuccess();
+      
+    } else {
+      debugPrint("User closed the paywall without subscribing.");
+    }
+  } catch (e) {
+    debugPrint("Error showing paywall: $e");
   }
+}
 
+Future<void> _ensureAuthAndPresentPaywall(BuildContext context, VoidCallback onSuccess) async {
   // Ensure user is signed in (not anonymous or null)
   final currentUser = Supabase.instance.client.auth.currentUser;
   final isAnonymous = currentUser == null || currentUser.isAnonymous;
@@ -102,30 +121,171 @@ Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) asyn
     }
   }
 
-  try {
-    // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
-    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro_tier");
+  if (!context.mounted) return;
+  await _executePaywallPresentation(context, onSuccess);
+}
 
-    // Check if the user successfully completed a test purchase in the sandbox or is already Pro
-    if (paywallResult == PaywallResult.purchased || 
-        paywallResult == PaywallResult.restored ||
-        paywallResult == PaywallResult.notPresented) {
-      
-      // Update your local state immediately
-      if (context.mounted) {
-        Provider.of<AppState>(context, listen: false).toggleProStatus(true);
-      }
-      
-      // Run the feature they originally tapped
-      onSuccess();
-      
-    } else {
-      debugPrint("User closed the paywall without subscribing.");
-    }
-  } catch (e) {
-    debugPrint("Error showing paywall: $e");
+Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) async {
+  final appState = Provider.of<AppState>(context, listen: false);
+
+  if (appState.isPro) {
+    // They are already Pro, just run the feature!
+    onSuccess();
+    return;
+  }
+
+  // Ensure user is signed in first
+  final currentUser = Supabase.instance.client.auth.currentUser;
+  final isAnonymous = currentUser == null || currentUser.isAnonymous;
+
+  if (isAnonymous) {
+    await _ensureAuthAndPresentPaywall(context, onSuccess);
+    return;
+  }
+
+  // Present a uniform pre-paywall upgrade dialog
+  if (!context.mounted) return;
+  final colors = Theme.of(context).extension<AppThemeColors>()!;
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+
+  final String action = await showDialog<String>(
+    context: context,
+    builder: (ctx) {
+      return AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(Icons.workspace_premium, color: colors.primary),
+            const SizedBox(width: 8),
+            const Text('FlexiTrack Pro', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Upgrade to Pro to unlock cloud backup, custom notification pings, custom avatars, and deep AI insights.',
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black87,
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'pro'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
+            child: const Text('Get Pro', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      );
+    },
+  ) ?? 'cancel';
+
+  if (action == 'pro') {
+    if (!context.mounted) return;
+    await _ensureAuthAndPresentPaywall(context, onSuccess);
+  }
+}
+
+Future<void> showPremiumUpgradeDialog({
+  required BuildContext context,
+  required String title,
+  required String body,
+  String? limitText,
+  String? actionButtonText,
+  VoidCallback? onActionPressed,
+  required VoidCallback onUpgradeSuccess,
+}) async {
+  final colors = Theme.of(context).extension<AppThemeColors>()!;
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+
+  final String action = await showDialog<String>(
+    context: context,
+    builder: (ctx) {
+      return AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(Icons.workspace_premium, color: colors.primary),
+            const SizedBox(width: 8),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              body,
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black87,
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
+            if (limitText != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                limitText,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Cancel'),
+          ),
+          if (actionButtonText != null && onActionPressed != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx, 'action');
+                onActionPressed();
+              },
+              child: Text(
+                actionButtonText,
+                style: TextStyle(color: colors.primary, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'pro'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
+            child: const Text('Get Pro', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      );
+    },
+  ) ?? 'cancel';
+
+  if (action == 'pro') {
+    if (!context.mounted) return;
+    await _ensureAuthAndPresentPaywall(context, onUpgradeSuccess);
   }
 }
 
 Future<void> handleProFeature(BuildContext context, VoidCallback onSuccess) =>
     attemptProAction(context, onSuccess);
+

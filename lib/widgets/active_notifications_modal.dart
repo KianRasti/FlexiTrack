@@ -154,7 +154,8 @@ class ActiveNotificationsModal extends StatelessWidget {
     final cat = appState.categories
         .where((c) => c.id == tracker.categoryId)
         .firstOrNull;
-    final emojiStr = cat?.emoji ?? '📊';
+    final catColor = cat != null ? _parseColor(cat.color) : Colors.grey;
+    final catIcon = cat != null ? _getCategoryIcon(cat.icon) : Icons.category;
 
     String displayTime = 'Custom Schedule';
     try {
@@ -170,14 +171,14 @@ class ActiveNotificationsModal extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          color: (isDark ? Colors.grey[800] : Colors.grey[200])!
-              .withValues(alpha: isDark ? 0.5 : 1.0),
+          color: catColor.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Center(
-          child: Text(
-            emojiStr,
-            style: const TextStyle(fontSize: 24),
+          child: Icon(
+            catIcon,
+            color: catColor,
+            size: 24,
           ),
         ),
       ),
@@ -206,5 +207,43 @@ class ActiveNotificationsModal extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+IconData _getCategoryIcon(String iconName) {
+  switch (iconName) {
+    case 'health':
+      return Icons.favorite;
+    case 'finance':
+      return Icons.attach_money;
+    case 'productivity':
+      return Icons.task_alt;
+    case 'fitness':
+      return Icons.fitness_center;
+    case 'hobbies':
+      return Icons.palette;
+    case 'home':
+      return Icons.home;
+    case 'book':
+      return Icons.book;
+    case 'run':
+      return Icons.directions_run;
+    case 'food':
+      return Icons.fastfood;
+    case 'spa':
+      return Icons.spa;
+    default:
+      return Icons.category;
+  }
+}
+
+Color _parseColor(String hexStr) {
+  try {
+    final buffer = StringBuffer();
+    if (hexStr.length == 6 || hexStr.length == 7) buffer.write('ff');
+    buffer.write(hexStr.replaceFirst('#', ''));
+    return Color(int.parse(buffer.toString(), radix: 16));
+  } catch (_) {
+    return Colors.grey;
   }
 }

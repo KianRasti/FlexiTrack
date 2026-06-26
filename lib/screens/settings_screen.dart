@@ -7,6 +7,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:intl/intl.dart';
 import '../services/purchases_service.dart';
+import '../services/monetization_service.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -147,7 +150,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Text(
-                        '${4 - _appState.freeAnalysesUsed} free analyses left this month',
+                        '${MonetizationService.maxFreeAnalysesPerMonth - _appState.freeAnalysesUsed} free analyses left this month',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.8),
                           fontSize: 11,
@@ -363,8 +366,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Delete failed: $e')),
+                          FlexiUI.showErrorSnackBar(
+                            context,
+                            message: 'Delete failed: ${ErrorMapper.map(e)}',
                           );
                         }
                       }
@@ -704,8 +708,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (context.mounted) Navigator.pop(context);
                     debugPrint("Sync failed: $e");
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Sync failed: $e')),
+                      FlexiUI.showErrorSnackBar(
+                        context,
+                        message: 'Sync failed: ${ErrorMapper.map(e)}',
                       );
                     }
                   }

@@ -10,6 +10,8 @@ import '../models/models.dart';
 import '../utils/theme.dart';
 import '../services/purchases_service.dart';
 import '../services/ad_service.dart';
+import '../utils/error_mapper.dart';
+import '../widgets/flexi_error_ui.dart';
 
 class NotificationBuilderScreen extends StatefulWidget {
   final Tracker tracker;
@@ -102,9 +104,10 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      FlexiUI.showErrorSnackBar(
         context,
-      ).showSnackBar(SnackBar(content: Text('Failed to generate routine: $e')));
+        message: 'Failed to generate routine: ${ErrorMapper.map(e)}',
+      );
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -163,11 +166,9 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to save routine: $e'),
-          backgroundColor: Colors.red,
-        ),
+      FlexiUI.showErrorSnackBar(
+        context,
+        message: 'Failed to save routine: ${ErrorMapper.map(e)}',
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -209,8 +210,9 @@ class _NotificationBuilderScreenState extends State<NotificationBuilderScreen> {
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to disable notifications: $e')),
+      FlexiUI.showErrorSnackBar(
+        context,
+        message: 'Failed to disable notifications: ${ErrorMapper.map(e)}',
       );
     } finally {
       if (mounted) {

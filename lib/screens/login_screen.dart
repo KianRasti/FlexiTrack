@@ -6,6 +6,7 @@ import '../widgets/flexi_error_ui.dart';
 import '../utils/auth_error_mapper.dart';
 import '../services/telemetry_service.dart';
 import '../services/auth_service.dart';
+import '../utils/error_mapper.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -21,6 +22,39 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   bool _isSignUp = false;
   bool _loading = false;
+  bool _obscurePassword = true;
+
+  Future<void> _handleForgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      FlexiUI.showErrorSnackBar(context, message: 'Please enter your email in the email field first.');
+      return;
+    }
+
+    setState(() => _loading = true);
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Password reset link sent to $email!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        final friendlyMessage = AuthErrorMapper.mapAuthException(e);
+        FlexiUI.showErrorSnackBar(context, message: friendlyMessage);
+      }
+    } catch (e) {
+      if (mounted) {
+        FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -91,7 +125,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        FlexiUI.showErrorSnackBar(context, message: 'Network error. Check your connection.');
+        FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -114,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        FlexiUI.showErrorSnackBar(context, message: e.toString());
+        FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -160,11 +194,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 _buildTextField(_fullNameController, 'Alex Sterling', Icons.person_outline, colors, isDark),
                 const SizedBox(height: 20),
                 _textFieldLabel('USERNAME', isDark),
-                _buildTextField(_usernameController, '@athlete123', Icons.alternate_email, colors, isDark),
+                _buildTextField(_usernameController, '@tracker_pro', Icons.alternate_email, colors, isDark),
                 const SizedBox(height: 20),
               ],
               _textFieldLabel('EMAIL ADDRESS', isDark),
-              _buildTextField(_emailController, 'athlete@kitech.ai', Icons.email_outlined, colors, isDark),
+              _buildTextField(_emailController, 'user@flexitrack.io', Icons.email_outlined, colors, isDark),
               const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -172,7 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   _textFieldLabel('PASSWORD', isDark),
                   if (!_isSignUp)
                     GestureDetector(
-                      onTap: () => _showComingSoon(),
+                      onTap: _handleForgotPassword,
                       child: Text(
                         'Forgot?',
                         style: TextStyle(
@@ -184,7 +218,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                 ],
               ),
-              _buildTextField(_passwordController, '••••••••', Icons.lock_outline, colors, isDark, obscure: true),
+              _buildTextField(
+                _passwordController, 
+                '••••••••', 
+                Icons.lock_outline, 
+                colors, 
+                isDark, 
+                obscure: _obscurePassword,
+                hasObscureToggle: true,
+                onObscureToggle: () => setState(() => _obscurePassword = !_obscurePassword),
+              ),
 
               const SizedBox(height: 32),
               _buildSubmitButton(colors),
@@ -254,8 +297,8 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: 8),
         Text(
           _isSignUp 
-            ? 'JOIN A COMMUNITY DEDICATED TO PEAK PERFORMANCE.' 
-            : 'ACCESS YOUR PERFORMANCE ECOSYSTEM',
+            ? 'TRACK HABITS, REVEAL PATTERNS, GROW DAILY.' 
+            : 'ACCESS YOUR FLEXITRACK ECOSYSTEM',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
@@ -320,26 +363,48 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, String hint, IconData icon, AppThemeColors colors, bool isDark, {bool obscure = false}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? colors.surfaceContainerLow.withValues(alpha: 0.5) : Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[isDark ? 800 : 200]!),
-      ),
-      child: TextField(
-        controller: controller,
-        obscureText: obscure,
-        style: const TextStyle(fontWeight: FontWeight.w600),
-        decoration: InputDecoration(
-          hintText: hint,
-          prefixIcon: Icon(icon, color: colors.primary.withValues(alpha: 0.7), size: 20),
-          suffixIcon: obscure ? Icon(Icons.visibility_outlined, size: 18, color: Colors.grey[isDark ? 600 : 400]) : null,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          hintStyle: TextStyle(color: Colors.grey[isDark ? 600 : 300], fontSize: 14),
+  Widget _buildTextField(
+    TextEditingController controller,
+    String hint,
+    IconData icon,
+    AppThemeColors colors,
+    bool isDark, {
+    bool obscure = false,
+    bool hasObscureToggle = false,
+    VoidCallback? onObscureToggle,
+  }) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      style: const TextStyle(fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        hintText: hint,
+        prefixIcon: Icon(icon, color: colors.primary.withValues(alpha: 0.7), size: 20),
+        suffixIcon: hasObscureToggle
+            ? IconButton(
+                icon: Icon(
+                  obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 18,
+                  color: Colors.grey[isDark ? 600 : 400],
+                ),
+                onPressed: onObscureToggle,
+              )
+            : null,
+        filled: true,
+        fillColor: isDark ? colors.surfaceContainerLow.withValues(alpha: 0.5) : Colors.grey[50],
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        hintStyle: TextStyle(color: Colors.grey[isDark ? 600 : 300], fontSize: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.grey[isDark ? 800 : 200]!),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.grey[isDark ? 800 : 200]!),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colors.primary, width: 1.5),
         ),
       ),
     );
@@ -373,7 +438,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
             else ...[
               Text(
-                _isSignUp ? 'Join the Elite' : 'Sign In',
+                _isSignUp ? 'Become a Member' : 'Sign In',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
               ),
               const SizedBox(width: 8),
@@ -389,7 +454,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Column(
       children: [
         Text(
-          '© 2024 FLEXITRACK • KITECH PERFORMANCE ENGINE',
+          '© 2026 FLEXITRACK • KITECH PERFORMANCE ENGINE',
           style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w900,

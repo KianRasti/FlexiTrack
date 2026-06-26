@@ -51,7 +51,7 @@ Deno.serve(async (req: Request) => {
     // Route model based on subscription status
     const selectedModel = isPro
       ? "google/gemini-2.5-flash-lite"
-      : "google/gemma-4-26b-a4b-it:free";
+      : "openai/gpt-oss-120b";
 
     console.log(`User ${user.id} routing to: ${selectedModel}`);
 

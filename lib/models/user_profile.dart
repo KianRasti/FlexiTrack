@@ -81,5 +81,5 @@ class UserProfile {
     };
   }
 
-  bool get hasFreeAnalysesLeft => freeAnalysesUsed < 4;
+  bool get hasFreeAnalysesLeft => freeAnalysesUsed < 5;
 }

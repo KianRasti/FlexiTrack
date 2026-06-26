@@ -100,24 +100,66 @@ class TrackerField {
 
 class Category {
   final String id;
+  final String? userId;
   final String name;
-  final String emoji;
+  final String icon;
+  final String color;
   final bool isDeleted;
   final DateTime createdAt;
 
   Category({
     required this.id,
+    this.userId,
     required this.name,
-    required this.emoji,
+    required this.icon,
+    required this.color,
     this.isDeleted = false,
     required this.createdAt,
   });
 
   factory Category.fromMap(Map<String, dynamic> map) {
+    String icon = map['icon'] ?? '';
+    String color = map['color'] ?? '';
+
+    // Backward compatibility for old emoji-based categories
+    if (icon.isEmpty && map['emoji'] != null) {
+      final emoji = map['emoji'].toString();
+      switch (emoji) {
+        case '🍀':
+          icon = 'health';
+          color = '#4CAF50';
+          break;
+        case '💰':
+          icon = 'finance';
+          color = '#85bb65';
+          break;
+        case '🎯':
+          icon = 'productivity';
+          color = '#2196F3';
+          break;
+        case '💪':
+          icon = 'fitness';
+          color = '#FF9800';
+          break;
+        case '🎨':
+          icon = 'hobbies';
+          color = '#9C27B0';
+          break;
+        default:
+          icon = 'other';
+          color = '#9E9E9E';
+      }
+    }
+
+    if (icon.isEmpty) icon = 'other';
+    if (color.isEmpty) color = '#9E9E9E';
+
     return Category(
       id: map['id'],
+      userId: map['user_id'] ?? map['userId'],
       name: map['name'] ?? '',
-      emoji: map['emoji'] ?? '📊',
+      icon: icon,
+      color: color,
       isDeleted: map['is_deleted'] == 1 || map['is_deleted'] == true,
       createdAt: DateTime.parse(map['created_at'] ?? DateTime.now().toIso8601String()),
     );
@@ -126,8 +168,10 @@ class Category {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'user_id': userId,
       'name': name,
-      'emoji': emoji,
+      'icon': icon,
+      'color': color,
       'is_deleted': isDeleted ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
     };
@@ -204,13 +248,7 @@ class Tracker {
         final List<dynamic> schemaData = decoded['data_points'] ?? [];
         return schemaData.map((f) {
           final Map<String, dynamic> map = f is Map ? Map<String, dynamic>.from(f) : {};
-          return TrackerField(
-            id: (map['id'] ?? map['label']?.toLowerCase().replaceAll(' ', '_') ?? map['task']?.toLowerCase().replaceAll(' ', '_') ?? '').toString(),
-            label: (map['label'] ?? map['task'] ?? map['name'] ?? 'Field').toString(),
-            type: _mapLegacyType((map['data_type'] ?? map['type']).toString()),
-            unit: map['unit']?.toString(),
-            cloudBackupEnabled: map['cloud_backup_enabled'] == 1 || map['cloud_backup_enabled'] == true,
-          );
+          return TrackerField.fromMap(map);
         }).toList();
       } else if (decoded is List) {
         return decoded.map((f) {
@@ -277,14 +315,22 @@ class Tracker {
     };
   }
 
+  static bool _isValidUuid(String? uuidStr) {
+    if (uuidStr == null || uuidStr.isEmpty) return false;
+    return RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(uuidStr);
+  }
+
   /// Maps to Supabase cloud columns
   Map<String, dynamic> toCloudMap(String userId) {
     return {
       'id': id,
       'user_id': userId,
       'title': name,
-      'category_id': categoryId,
-      'ai_schema': fields.map((f) => f.toMap()).toList(),
+      'category_id': _isValidUuid(categoryId) ? categoryId : null,
+      'ai_schema': {
+        'description': description,
+        'data_points': fields.map((f) => f.toMap()).toList(),
+      },
       'free_routines_generated': freeRoutinesGenerated,
       'created_at': createdAt.toIso8601String(),
     };
@@ -328,14 +374,25 @@ class Tracker {
 
   /// Reads from Supabase cloud map
   factory Tracker.fromCloudMap(Map<String, dynamic> map) {
+    final rawSchema = map['ai_schema'];
+    String description = '';
+    if (rawSchema is Map && rawSchema.containsKey('description')) {
+      description = rawSchema['description']?.toString() ?? '';
+    } else {
+      description = (map['description'] ?? '').toString();
+    }
+
+    final String? rawCatId = map['category_id']?.toString();
+    final bool validCatId = _isValidUuid(rawCatId);
+
     return Tracker(
       id: (map['id'] ?? const Uuid().v4()).toString(),
       name: (map['title'] ?? map['name'] ?? 'Unnamed Tracker').toString(),
-      description: (map['description'] ?? '').toString(),
-      fields: _parseSchemaSafely(map['ai_schema']),
+      description: description,
+      fields: _parseSchemaSafely(rawSchema),
       notificationRoutine: map['notification_routine']?.toString(),
       notificationsEnabled: false,
-      categoryId: map['category_id']?.toString(),
+      categoryId: validCatId ? rawCatId : null,
       pinned: false,
       freeRoutinesGenerated: map['free_routines_generated'] ?? 0,
       createdAt: DateTime.parse(
