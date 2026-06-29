@@ -35,7 +35,8 @@ workflows:
 
       - name: Initialize Xcode Build Settings
         script: |
-          flutter build ios --config-only
+          # Explicitly targets debug configuration to bypass release profile gates
+          flutter build ios --config-only --debug --no-codesign
 
       - name: Install CocoaPods
         script: |

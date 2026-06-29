@@ -464,317 +464,369 @@ class SwipeableTrackerCard extends StatelessWidget {
         .where((e) => e.trackerId == tracker.id)
         .toList();
 
-    return Slidable(
-      key: Key(tracker.id),
-      startActionPane: ActionPane(
-        motion: const ScrollMotion(),
-        children: [
-          SlidableAction(
-            onPressed: (context) {
-              appState.pinTracker(tracker);
-              TelemetryService().logEvent('track_pin_toggled', payload: {'pinned': !tracker.pinned});
-            },
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
-            icon: tracker.pinned ? Icons.push_pin_outlined : Icons.push_pin,
-            label: tracker.pinned ? 'Unpin' : 'Pin',
-          ),
-          SlidableAction(
-            onPressed: (context) async {
-              final scaffoldMessenger = ScaffoldMessenger.of(context);
-              if (appState.isPro) {
-                try {
-                  await appState.copyTracker(tracker);
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Tracker copied successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                } catch (e) {
-                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
-                }
-                return;
-              }
-
-              // Free tier
-              if (appState.trackers.length >= 5) {
-                showTrackerLimitModal(context);
-                return;
-              }
-
-              final bool adSuccess = await AdService.instance.showRewardedAd(
-                onRewardEarned: () {
-                  developer.log('User watched ad to copy tracker', name: 'Monetization');
-                },
-                onFailed: () {
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('No ads available currently. Please try again later or upgrade.'),
-                      backgroundColor: Colors.orange,
-                    ),
-                  );
-                },
-              );
-
-              if (adSuccess) {
-                try {
-                  await appState.copyTracker(tracker);
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Tracker copied successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                } catch (e) {
-                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
-                }
-              }
-            },
-            backgroundColor: Colors.amber,
-            foregroundColor: Colors.white,
-            icon: Icons.copy,
-            label: 'Copy',
-          ),
-        ],
-      ),
-      endActionPane: ActionPane(
-        motion: const ScrollMotion(),
-        children: [
-          SlidableAction(
-            onPressed: (context) {
-              TelemetryService().logEvent('track_edit_started', payload: {'tracker_id': tracker.id});
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => SchemaEditorScreen(tracker: tracker),
-                ),
-              );
-            },
-            backgroundColor: Colors.purple,
-            foregroundColor: Colors.white,
-            icon: Icons.edit,
-            label: 'Edit',
-          ),
-          SlidableAction(
-            onPressed: (context) async {
-              TelemetryService().logEvent('track_delete_requested', payload: {'tracker_id': tracker.id});
-              bool confirm = await showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete Tracker?'),
-                  content: const Text(
-                    'All associated data entries will be permanently deleted. This action cannot be undone.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text(
-                        'Delete',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-              if (confirm == true) {
-                appState.deleteTracker(tracker.id);
-                TelemetryService().logEvent('track_deleted', payload: {'tracker_id': tracker.id});
-              }
-            },
-            backgroundColor: Colors.red,
-            foregroundColor: Colors.white,
-            icon: Icons.delete,
-            label: 'Delete',
-          ),
-        ],
-      ),
-      child: GestureDetector(
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => TrackerViewScreen(tracker: tracker),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Slidable(
+        key: Key(tracker.id),
+        startActionPane: ActionPane(
+          motion: const ScrollMotion(),
+          children: [
+            _buildSlidableAction(
+              context: context,
+              onPressed: () {
+                appState.pinTracker(tracker);
+                TelemetryService().logEvent('track_pin_toggled', payload: {'pinned': !tracker.pinned});
+              },
+              color: colors.primary,
+              icon: tracker.pinned ? Icons.push_pin_outlined : Icons.push_pin,
+              label: tracker.pinned ? 'Unpin' : 'Pin',
             ),
-          );
-        },
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: catColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              catIcon,
-                              color: catColor,
-                              size: 24,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      tracker.name,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 16,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  if (tracker.pinned) ...[
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.push_pin,
-                                      size: 14,
-                                      color: colors.primary,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                tracker.description,
-                                style: TextStyle(
-                                  color: isDark
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
-                                  fontSize: 13,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    color: isDark ? Colors.grey[600] : Colors.grey[300],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'ENTRIES (7D)',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.grey[500] : Colors.grey[400],
-                          letterSpacing: 1.0,
-                        ),
+            _buildSlidableAction(
+              context: context,
+              onPressed: () async {
+                final scaffoldMessenger = ScaffoldMessenger.of(context);
+                if (appState.isPro) {
+                  try {
+                    await appState.copyTracker(tracker);
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Tracker copied successfully!'),
+                        backgroundColor: Colors.green,
                       ),
-                      Text(
-                        '${recentEntries.length}',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                    );
+                  } catch (e) {
+                    FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  }
+                  return;
+                }
+
+                // Free tier
+                if (appState.trackers.length >= 5) {
+                  showTrackerLimitModal(context);
+                  return;
+                }
+
+                final bool adSuccess = await AdService.instance.showRewardedAd(
+                  onRewardEarned: () {
+                    developer.log('User watched ad to copy tracker', name: 'Monetization');
+                  },
+                  onFailed: () {
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('No ads available currently. Please try again later or upgrade.'),
+                        backgroundColor: Colors.orange,
+                      ),
+                    );
+                  },
+                );
+
+                if (adSuccess) {
+                  try {
+                    await appState.copyTracker(tracker);
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Tracker copied successfully!'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  } catch (e) {
+                    FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  }
+                }
+              },
+              color: colors.tertiary,
+              icon: Icons.copy,
+              label: 'Copy',
+            ),
+          ],
+        ),
+        endActionPane: ActionPane(
+          motion: const ScrollMotion(),
+          children: [
+            _buildSlidableAction(
+              context: context,
+              onPressed: () {
+                TelemetryService().logEvent('track_edit_started', payload: {'tracker_id': tracker.id});
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => SchemaEditorScreen(tracker: tracker),
+                  ),
+                );
+              },
+              color: colors.secondary,
+              icon: Icons.edit,
+              label: 'Edit',
+            ),
+            _buildSlidableAction(
+              context: context,
+              onPressed: () async {
+                TelemetryService().logEvent('track_delete_requested', payload: {'tracker_id': tracker.id});
+                bool confirm = await showDialog(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Delete Tracker?'),
+                    content: const Text(
+                      'All associated data entries will be permanently deleted. This action cannot be undone.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text(
+                          'Delete',
+                          style: TextStyle(color: Colors.red),
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(
-                    height: 32,
-                    width: 100,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: last7Days.map((date) {
-                        final count = recentEntries
-                            .where(
-                              (e) => e.createdAt.toIso8601String().startsWith(
-                                date,
+                );
+                if (confirm == true) {
+                  appState.deleteTracker(tracker.id);
+                  TelemetryService().logEvent('track_deleted', payload: {'tracker_id': tracker.id});
+                }
+              },
+              color: colors.error,
+              icon: Icons.delete,
+              label: 'Delete',
+            ),
+          ],
+        ),
+        child: GestureDetector(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TrackerViewScreen(tracker: tracker),
+              ),
+            );
+          },
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.02),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: catColor.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                catIcon,
+                                color: catColor,
+                                size: 24,
                               ),
-                            )
-                            .length;
-                        final maxCount = appState.recentEntries.isEmpty
-                            ? 1
-                            : [
-                                    ...last7Days.map(
-                                      (d) => recentEntries
-                                          .where(
-                                            (e) => e.createdAt
-                                                .toIso8601String()
-                                                .startsWith(d),
-                                          )
-                                          .length,
-                                    ),
-                                  ]
-                                  .reduce((a, b) => a > b ? a : b)
-                                  .clamp(1, double.infinity)
-                                  .toInt();
-                        final isToday = date == last7Days.last;
-                        return Container(
-                          width: 10,
-                          height: 32 * (count / maxCount).clamp(0.1, 1.0),
-                          decoration: BoxDecoration(
-                            color: isToday
-                                ? colors.primary.withValues(alpha: 0.8)
-                                : (isDark
-                                      ? Colors.grey[800]
-                                      : Colors.grey[300]),
-                            borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
-                        );
-                      }).toList(),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        tracker.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (tracker.pinned) ...[
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.push_pin,
+                                        size: 14,
+                                        color: colors.primary,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  tracker.description,
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                                    fontSize: 13,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    Icon(
+                      Icons.chevron_right,
+                      color: isDark ? Colors.grey[600] : Colors.grey[300],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ENTRIES (7D)',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[500] : Colors.grey[400],
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        Text(
+                          '${recentEntries.length}',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(
+                      height: 32,
+                      width: 100,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: last7Days.map((date) {
+                          final count = recentEntries
+                              .where(
+                                (e) => e.createdAt.toIso8601String().startsWith(
+                                  date,
+                                ),
+                              )
+                              .length;
+                          final maxCount = appState.recentEntries.isEmpty
+                              ? 1
+                              : [
+                                      ...last7Days.map(
+                                        (d) => recentEntries
+                                            .where(
+                                              (e) => e.createdAt
+                                                  .toIso8601String()
+                                                  .startsWith(d),
+                                            )
+                                            .length,
+                                      ),
+                                    ]
+                                    .reduce((a, b) => a > b ? a : b)
+                                    .clamp(1, double.infinity)
+                                    .toInt();
+                          final isToday = date == last7Days.last;
+                          return Container(
+                            width: 10,
+                            height: 32 * (count / maxCount).clamp(0.1, 1.0),
+                            decoration: BoxDecoration(
+                              color: isToday
+                                  ? colors.primary.withValues(alpha: 0.8)
+                                  : (isDark
+                                        ? Colors.grey[800]
+                                        : Colors.grey[300]),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSlidableAction({
+    required BuildContext context,
+    required VoidCallback onPressed,
+    required Color color,
+    required IconData icon,
+    required String label,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgAlpha = isDark ? 0.15 : 0.08;
+    final borderAlpha = isDark ? 0.25 : 0.15;
+
+    return CustomSlidableAction(
+      onPressed: (context) => onPressed(),
+      backgroundColor: Colors.transparent,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: bgAlpha),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: color.withValues(alpha: borderAlpha),
+            width: 1.5,
+          ),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                color: color,
+                size: 22,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
         ),
       ),
     );
+  }
   }
 }
 
