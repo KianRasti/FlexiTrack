@@ -31,11 +31,19 @@ workflows:
 
       - name: Generate Envied Code Files
         script: |
+          # Create the .env files from securely encrypted dashboard environment variables
+          echo "SUPABASE_URL=$SUPABASE_URL" > .env
+          echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> .env
+          echo "REVENUECAT_IOS_KEY=$REVENUECAT_IOS_KEY" >> .env
+          echo "REVENUECAT_ANDROID_KEY=$REVENUECAT_ANDROID_KEY" >> .env
+          
+          mkdir -p lib/env
+          cp .env lib/env/.env
+
           flutter pub run build_runner build --delete-conflicting-outputs
 
       - name: Initialize Xcode Build Settings
         script: |
-          # Explicitly targets debug configuration to bypass release profile gates
           flutter build ios --config-only --debug --no-codesign
 
       - name: Install CocoaPods

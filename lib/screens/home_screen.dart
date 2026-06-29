@@ -827,7 +827,6 @@ class SwipeableTrackerCard extends StatelessWidget {
       ),
     );
   }
-  }
 }
 
 IconData _getCategoryIcon(String iconName) {
