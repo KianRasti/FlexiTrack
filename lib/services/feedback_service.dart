@@ -1,14 +1,11 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:io';
 import 'dart:developer' as developer;
 
 class FeedbackService {
-  static const String _baseUrl =
-      'https://api.kitech.example/feedback/submit'; // Mock endpoint
-
   Future<bool> submitFeedback({
     required String category,
     required String message,
@@ -39,16 +36,17 @@ class FeedbackService {
 
       developer.log('Submitting feedback: ${jsonEncode(payload)}');
 
-      // In a real app, we'd do:
-      // final response = await http.post(
-      //   Uri.parse(_baseUrl),
-      //   headers: {'Content-Type': 'application/json'},
-      //   body: jsonEncode(payload),
-      // );
-      // return response.statusCode == 200;
+      // Submit feedback to Supabase app_feedback table
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) {
+        await Supabase.instance.client.from('app_feedback').insert({
+          'user_id': user.id,
+          'category': category,
+          'message': message,
+          'submitted_at': DateTime.now().toIso8601String(),
+        });
+      }
 
-      // Mock success
-      await Future.delayed(const Duration(seconds: 1));
       return true;
     } catch (e) {
       developer.log('Error submitting feedback: $e');

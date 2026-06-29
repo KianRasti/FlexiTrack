@@ -117,12 +117,13 @@ class AuthService {
         final emailPrefix = user.email?.split('@').first ?? 'google_user_${DateTime.now().millisecondsSinceEpoch}';
         final displayName = googleUser.displayName ?? emailPrefix;
         
-        await _supabase.from('profiles').update({
+        await _supabase.from('profiles').upsert({
+          'id': user.id,
           'full_name': displayName,
           'username': emailPrefix,
           'email': user.email,
-        }).eq('id', user.id);
-        developer.log('AUTH: Profile enriched for Google User', name: 'AuthService');
+        });
+        developer.log('AUTH: Profile enriched/created for Google User', name: 'AuthService');
       }
 
       return res;

@@ -23,6 +23,17 @@ class AppState extends ChangeNotifier {
   List<TrackerAnalysis> overallAnalyses = [];
   bool isLoading = true;
 
+  /// Set to true when Supabase fires a passwordRecovery auth event.
+  /// Consumers (e.g. main.dart) observe this and navigate to UpdatePasswordScreen.
+  bool passwordRecoveryPending = false;
+
+  /// Call this after the user has successfully updated their password
+  /// to clear the flag and dismiss any recovery UI.
+  void clearPasswordRecovery() {
+    passwordRecoveryPending = false;
+    notifyListeners();
+  }
+
   // Monetization Proxy (New Architecture)
   bool get isPro => _profile?.isPro ?? false;
   static int get maxTrackersFree => MonetizationService.maxFreeTrackers;
@@ -83,8 +94,20 @@ class AppState extends ChangeNotifier {
   String _activeTheme = 'system';
   DateTime? _lastAnalysisTime;
   String _userNameFallback = 'Guest User';
-  String userAvatar = 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
+  String userAvatar = _randomAvatarUrl();
   String userStatus = 'Data Enthusiast';
+
+  /// Generates a random DiceBear avataaars URL using a randomly chosen seed
+  /// so every guest / signed-out session gets a unique avatar look.
+  static String _randomAvatarUrl() {
+    const seeds = [
+      'pixel', 'nova', 'flux', 'orbit', 'zenith', 'echo', 'prism',
+      'vega', 'quark', 'storm', 'atlas', 'byte', 'cipher', 'delta',
+      'ember', 'frost', 'glyph', 'halo', 'indie', 'jade',
+    ];
+    final seed = seeds[(DateTime.now().millisecondsSinceEpoch) % seeds.length];
+    return 'https://api.dicebear.com/9.x/avataaars/png?seed=$seed&size=340';
+  }
 
   String getDisplayName() {
     // Display name is the user-chosen in-app identity — always checked first
@@ -137,6 +160,14 @@ class AppState extends ChangeNotifier {
         // Step 4: Rebuild UI with fresh local SQLite data
         await fetchData();
         notifyListeners();
+
+      } else if (event == AuthChangeEvent.passwordRecovery) {
+        // Supabase has authenticated the user via the recovery link.
+        // Signal all listeners (main.dart) to navigate to UpdatePasswordScreen.
+        developer.log('AUTH: passwordRecovery event — signalling UI.', name: 'AppState');
+        passwordRecoveryPending = true;
+        notifyListeners();
+
       } else if (event == AuthChangeEvent.signedOut) {
         await PurchasesService.unbindUser();
       }
@@ -175,11 +206,36 @@ class AppState extends ChangeNotifier {
           .eq('id', userId)
           .maybeSingle();
 
-      if (response != null) {
+      Map<String, dynamic>? finalResponse = response;
+      if (finalResponse == null) {
+        final user = Supabase.instance.client.auth.currentUser;
+        if (user != null) {
+          final emailPrefix = user.email?.split('@').first ?? 'user_${DateTime.now().millisecondsSinceEpoch}';
+          final newProfile = {
+            'id': user.id,
+            'email': user.email,
+            'full_name': user.userMetadata?['full_name'] ?? emailPrefix,
+            'username': emailPrefix,
+            'is_pro': false,
+            'free_analyses_used': 0,
+            'last_analysis_reset': DateTime.now().toIso8601String(),
+            'created_at': DateTime.now().toIso8601String(),
+          };
+          await Supabase.instance.client.from('profiles').insert(newProfile);
+          
+          finalResponse = await Supabase.instance.client
+              .from('profiles')
+              .select()
+              .eq('id', userId)
+              .maybeSingle();
+        }
+      }
+
+      if (finalResponse != null) {
         final prefs = await SharedPreferences.getInstance();
         final wasProLastSession = prefs.getBool('was_pro_last_session') ?? false;
         
-        _profile = UserProfile.fromJson(response);
+        _profile = UserProfile.fromJson(finalResponse);
         final currentIsPro = _profile?.isPro ?? false;
         
         // Pro-Tier Streak System
@@ -300,7 +356,7 @@ class AppState extends ChangeNotifier {
     }
     _userNameFallback = prefs.getString('userName') ?? 'Guest User';
     userAvatar =
-        prefs.getString('userAvatar') ?? 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
+        prefs.getString('userAvatar') ?? _randomAvatarUrl();
     userStatus = prefs.getString('userStatus') ?? 'Data Enthusiast';
 
     notificationsEnabled = prefs.getBool('notificationsEnabled') ?? true;
@@ -459,7 +515,7 @@ class AppState extends ChangeNotifier {
     feedbackCount = 0;
     hasJoinedWaitlist = false;
     _userNameFallback = 'Guest User';
-    userAvatar = 'https://api.dicebear.com/9.x/avataaars/png?seed=default&size=340';
+    userAvatar = _randomAvatarUrl();
     userStatus = 'Data Enthusiast';
     notificationsEnabled = true;
     adsWatchedByFeature = {

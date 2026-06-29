@@ -102,17 +102,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Returns the active avatar asset list with premium items sorted to the top.
   List<AvatarAsset> _getActiveList() {
+    List<AvatarAsset> list;
     switch (_activeCategory) {
-      case 'Hair & Hats': return AvatarLibrary.tops;
-      case 'Clothing': return AvatarLibrary.clothing;
-      case 'Accessories': return AvatarLibrary.accessories;
-      case 'Eyes': return AvatarLibrary.eyes;
-      case 'Eyebrows': return AvatarLibrary.eyebrows;
-      case 'Mouth': return AvatarLibrary.mouths;
-      case 'Facial Hair': return AvatarLibrary.facialHair;
+      case 'Hair & Hats': list = AvatarLibrary.tops; break;
+      case 'Clothing': list = AvatarLibrary.clothing; break;
+      case 'Accessories': list = AvatarLibrary.accessories; break;
+      case 'Eyes': list = AvatarLibrary.eyes; break;
+      case 'Eyebrows': list = AvatarLibrary.eyebrows; break;
+      case 'Mouth': list = AvatarLibrary.mouths; break;
+      case 'Facial Hair': list = AvatarLibrary.facialHair; break;
       default: return [];
     }
+    // Premium items float to the top of the list
+    return [...list.where((a) => a.isPremium), ...list.where((a) => !a.isPremium)];
   }
 
   String _getActiveStateKey() {
@@ -1037,7 +1041,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
 
-              const SizedBox(height: 64),
+              const SizedBox(height: 120),
             ],
           );
         },

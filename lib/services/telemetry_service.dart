@@ -83,7 +83,7 @@ class TelemetryService {
         'email': email,
         'user_id': userId,
         'tier_interest': tier,
-      });
+      }, onConflict: 'email');
       developer.log('Waitlist lead saved: $email', name: 'Telemetry');
 
       // Also log as a telemetry event

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'dart:developer' as developer;
+import 'dart:async';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'; // 1. Added Supabase Import
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
+import 'package:app_links/app_links.dart';
 import 'env/env.dart';
 import 'providers/app_state.dart';
 import 'utils/theme.dart';
@@ -13,6 +16,7 @@ import 'screens/create_tracker_screen.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/update_password_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
@@ -20,7 +24,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'services/ad_service.dart';
 import 'package:workmanager/workmanager.dart';
-import 'widgets/limit_reached_modal.dart';
 import 'services/purchases_service.dart';
 
 @pragma('vm:entry-point')
@@ -92,6 +95,8 @@ class _MainLayoutState extends State<MainLayout> {
   final GlobalKey _one = GlobalKey();
   final GlobalKey _two = GlobalKey();
   final GlobalKey _three = GlobalKey();
+  StreamSubscription<Uri>? _deepLinkSub;
+  VoidCallback? _appStateListener;
 
   final List<Widget> _screens = [
     const HomeScreen(),
@@ -106,15 +111,65 @@ class _MainLayoutState extends State<MainLayout> {
     });
   }
 
+  void _openUpdatePassword() {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const UpdatePasswordScreen()),
+    );
+  }
+
+  void _initDeepLinks() {
+    final appLinks = AppLinks();
+
+    // Handle the case where the app was launched cold from the reset link
+    appLinks.getInitialLink().then((uri) {
+      if (uri != null) {
+        developer.log('Deep link (cold start): $uri', name: 'DeepLink');
+        if (uri.scheme == 'flexitrack' && uri.host == 'reset-password') {
+          _openUpdatePassword();
+        }
+      }
+    });
+
+    // Handle deep links while the app is already running / in background
+    _deepLinkSub = appLinks.uriLinkStream.listen((uri) {
+      developer.log('Deep link (warm): $uri', name: 'DeepLink');
+      if (uri.scheme == 'flexitrack' && uri.host == 'reset-password') {
+        _openUpdatePassword();
+      }
+    }, onError: (e) {
+      developer.log('Deep link stream error: $e', name: 'DeepLink');
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     AdService.instance.loadRewardedAd();
+    _initDeepLinks();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<AppState>();
       TelemetryService().triggerDailyPulse(state);
       _checkFirstLaunch();
+
+      // Listen for AppState.passwordRecoveryPending changes
+      // (set by AppState when the passwordRecovery auth event fires).
+      _appStateListener = () {
+        if (state.passwordRecoveryPending) {
+          _openUpdatePassword();
+        }
+      };
+      state.addListener(_appStateListener!);
     });
+  }
+
+  @override
+  void dispose() {
+    _deepLinkSub?.cancel();
+    // Remove the provider listener to avoid leaks
+    final state = context.read<AppState>();
+    if (_appStateListener != null) state.removeListener(_appStateListener!);
+    super.dispose();
   }
 
   Future<void> _checkFirstLaunch() async {

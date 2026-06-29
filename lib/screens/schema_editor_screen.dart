@@ -32,18 +32,37 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
   @override
   void initState() {
     super.initState();
-    final fields = widget.tracker?.fields ?? [];
-    _selectedCategory = widget.tracker?.categoryId;
-    schema = {
-      'tracker_name': widget.tracker?.name ?? 'New Tracker',
-      'description': widget.tracker?.description ?? '',
-      'data_points': fields.map((f) => f.toMap()).toList(),
-    };
+    if (widget.initialSchema != null) {
+      try {
+        final parsed = jsonDecode(widget.initialSchema!) as Map<String, dynamic>;
+        final rawData = parsed['data_points'] ?? parsed['schema'] ?? [];
+        final List<dynamic> rawFields = rawData is List ? rawData : [];
+        schema = {
+          'tracker_name': (parsed['tracker_name'] ?? parsed['title'] ?? 'New Tracker').toString(),
+          'description': (parsed['description'] ?? '').toString(),
+          'data_points': rawFields,
+        };
+      } catch (e) {
+        schema = {
+          'tracker_name': 'New Tracker',
+          'description': '',
+          'data_points': [],
+        };
+      }
+      _selectedCategory = null;
+    } else {
+      final fields = widget.tracker?.fields ?? [];
+      _selectedCategory = widget.tracker?.categoryId;
+      schema = {
+        'tracker_name': widget.tracker?.name ?? 'New Tracker',
+        'description': widget.tracker?.description ?? '',
+        'data_points': fields.map((f) => f.toMap()).toList(),
+      };
+    }
 
-    _nameController.text =
-        schema['tracker_name']?.toString() ?? widget.tracker?.name ?? '';
-    _descController.text =
-        schema['description']?.toString() ?? widget.tracker?.description ?? '';
+    _nameController.text = schema['tracker_name']?.toString() ?? '';
+    _descController.text = schema['description']?.toString() ?? '';
+
     if (schema['data_points'] != null) {
       _dataPoints = List.from(schema['data_points']);
       final Set<String> seenIds = {};
@@ -355,6 +374,16 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                         value: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
                         decoration: const InputDecoration(labelText: 'Data Type'),
                         items: const [
+                          // ── Pro ─────────────────────────────────────────
+                          DropdownMenuItem(
+                            value: 'photo',
+                            child: Text('⭐ Photo (Camera)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'location',
+                            child: Text('⭐ Location (GPS)'),
+                          ),
+                          // ── Standard ─────────────────────────────────────
                           DropdownMenuItem(
                             value: 'number',
                             child: Text('Number (Input)'),
@@ -379,14 +408,6 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                           DropdownMenuItem(
                             value: 'duration',
                             child: Text('Duration (Timer)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'photo',
-                            child: Text('Photo (Camera)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'location',
-                            child: Text('Location (GPS)'),
                           ),
                         ],
                         onChanged: (val) {

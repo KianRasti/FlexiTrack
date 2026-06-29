@@ -47,7 +47,9 @@ class UserProfile {
           : null,
       isPro: json['is_pro'] ?? false,
       freeAnalysesUsed: json['free_analyses_used'] ?? 0,
-      lastAnalysisReset: DateTime.parse(json['last_analysis_reset']),
+      lastAnalysisReset: json['last_analysis_reset'] != null
+          ? DateTime.parse(json['last_analysis_reset'])
+          : DateTime.now(),
       avatarState: json['avatar_state'] as Map<String, dynamic>?,
       proStartedDate: json['pro_started_date'] != null 
           ? DateTime.parse(json['pro_started_date']) 

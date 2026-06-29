@@ -27,6 +27,8 @@ class CreateTrackerScreen extends StatefulWidget {
 
 class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   final _promptController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _descController = TextEditingController();
   List<ChatMessage> _messages = [];
   bool _loading = false;
   Map<String, dynamic>? _schema;
@@ -36,6 +38,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   @override
   void dispose() {
     _promptController.dispose();
+    _nameController.dispose();
+    _descController.dispose();
     super.dispose();
   }
 
@@ -103,6 +107,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       _messages.add(ChatMessage(role: 'user', content: prompt));
       _promptController.clear();
       _schema = null;
+      _nameController.clear();
+      _descController.clear();
     });
 
     try {
@@ -115,6 +121,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
       setState(() {
         _schema = schemaData;
+        _nameController.text = (_schema!['tracker_name'] ?? _schema!['title'] ?? '').toString();
+        _descController.text = (_schema!['description'] ?? '').toString();
         _messages.add(
           ChatMessage(role: 'assistant', content: jsonEncode(schemaData)),
         );
@@ -164,12 +172,12 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
     try {
       // 1. Safely extract the data. If the AI forgot a field, use a safe default!
-      final String safeTitle =
-          (_schema!['tracker_name'] ?? _schema!['title'] ?? 'New Tracker')
-              .toString();
+      final String safeTitle = _nameController.text.trim().isNotEmpty
+          ? _nameController.text.trim()
+          : (_schema!['tracker_name'] ?? _schema!['title'] ?? 'New Tracker').toString();
 
       // AI often forgets descriptions. Default it to an empty string to prevent the Null crash.
-      final String safeDescription = (_schema!['description'] ?? '').toString();
+      final String safeDescription = _descController.text.trim();
 
       // Robustly handle schema list (look for 'data_points' or 'schema')
       final dynamic rawData = _schema!['data_points'] ?? _schema!['schema'] ?? [];
@@ -549,27 +557,14 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _schema!['tracker_name'] ?? 'Tracker',
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'Based on your description',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            'GENERAL INFO',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                             ),
                           ),
                           Container(
@@ -594,6 +589,41 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _nameController,
+                        decoration: InputDecoration(
+                          labelText: 'Tracker Name',
+                          hintText: 'Enter tracker name',
+                          filled: true,
+                          fillColor: isDark
+                              ? colors.surfaceContainerLowest
+                              : Colors.grey[50],
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _descController,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: 'Description',
+                          hintText: 'Enter description (optional)',
+                          filled: true,
+                          fillColor: isDark
+                              ? colors.surfaceContainerLowest
+                              : Colors.grey[50],
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -685,6 +715,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                           TextButton.icon(
                             onPressed: () async {
                               if (_schema == null) return;
+                              // Sync text field edits back to _schema map before going to manual editor
+                              _schema!['tracker_name'] = _nameController.text;
+                              _schema!['description'] = _descController.text;
+
                               final updatedSchemaStr = await Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -697,6 +731,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                   updatedSchemaStr is String) {
                                 setState(() {
                                   _schema = jsonDecode(updatedSchemaStr);
+                                  _nameController.text = (_schema!['tracker_name'] ?? _schema!['title'] ?? '').toString();
+                                  _descController.text = (_schema!['description'] ?? '').toString();
                                 });
                               }
                             },

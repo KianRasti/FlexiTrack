@@ -13,7 +13,7 @@ class CreateCategoryBottomSheet extends StatefulWidget {
 class _CreateCategoryBottomSheetState extends State<CreateCategoryBottomSheet> {
   final _nameController = TextEditingController();
   String _selectedColor = '#E91E63';
-  String _selectedIcon = 'health';
+  String _selectedIcon = 'productivity';
 
   final List<String> _colors = [
     '#E91E63', // Pink
@@ -28,16 +28,13 @@ class _CreateCategoryBottomSheetState extends State<CreateCategoryBottomSheet> {
   ];
 
   final List<String> _icons = [
-    'health',
     'finance',
     'productivity',
-    'fitness',
     'hobbies',
     'home',
     'book',
     'run',
     'food',
-    'spa',
   ];
 
   @override

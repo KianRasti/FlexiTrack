@@ -24,7 +24,7 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     return await openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
@@ -107,6 +107,9 @@ class LocalDatabaseService implements BaseDatabaseService {
       await db.execute("UPDATE categories SET icon = 'fitness', color = '#FF9800' WHERE emoji = '💪' OR name = 'Fitness'");
       await db.execute("UPDATE categories SET icon = 'hobbies', color = '#9C27B0' WHERE emoji = '🎨' OR name = 'Hobbies'");
       await db.execute("UPDATE categories SET icon = 'other', color = '#9E9E9E' WHERE icon IS NULL OR icon = ''");
+    }
+    if (oldVersion < 12) {
+      await db.execute("UPDATE categories SET is_deleted = 1 WHERE LOWER(name) IN ('health', 'fitness', 'mindfulness')");
     }
   }
 
@@ -199,13 +202,6 @@ class LocalDatabaseService implements BaseDatabaseService {
     // Seed Categories
     final batch = db.batch();
     batch.insert('categories', {
-      'id': 'd3b07384-d113-4956-a5cc-e07e8ef6e611',
-      'name': 'Health',
-      'icon': 'health',
-      'color': '#4CAF50',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    batch.insert('categories', {
       'id': 'a2b25112-a123-4b68-b789-f07a8df6e622',
       'name': 'Finance',
       'icon': 'finance',
@@ -217,13 +213,6 @@ class LocalDatabaseService implements BaseDatabaseService {
       'name': 'Productivity',
       'icon': 'productivity',
       'color': '#2196F3',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    batch.insert('categories', {
-      'id': 'b1b17114-b123-4d68-d789-b07b8df6e644',
-      'name': 'Fitness',
-      'icon': 'fitness',
-      'color': '#FF9800',
       'created_at': DateTime.now().toIso8601String(),
     });
     batch.insert('categories', {
@@ -245,6 +234,15 @@ class LocalDatabaseService implements BaseDatabaseService {
       orderBy: 'name ASC'
     );
     return result.map((json) => Category.fromMap(json)).toList();
+  }
+
+  Future<Category?> getCategory(String id) async {
+    final db = await database;
+    final result = await db.query('categories', where: 'id = ?', whereArgs: [id]);
+    if (result.isNotEmpty) {
+      return Category.fromMap(result.first);
+    }
+    return null;
   }
 
   @override
@@ -407,7 +405,7 @@ class LocalDatabaseService implements BaseDatabaseService {
       'entries',
       where: 'created_at >= ? AND is_deleted = 0',
       whereArgs: [sevenDaysAgo.toIso8601String()],
-      orderBy: 'created_at ASC',
+      orderBy: 'created_at DESC',
     );
     return result.map((json) => Entry.fromMap(json)).toList();
   }

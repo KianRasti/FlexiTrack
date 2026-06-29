@@ -434,10 +434,10 @@ class Entry {
     );
   }
 
-  /// Reads from Supabase tracker_logs cloud map (entry_data JSONB, log_date)
+  /// Maps to Supabase entries cloud map (data JSONB)
   factory Entry.fromCloudMap(Map<String, dynamic> map) {
     Map<String, dynamic> parsedValues = {};
-    final rawData = map['entry_data'];
+    final rawData = map['data'];
     try {
       if (rawData is Map) {
         parsedValues = Map<String, dynamic>.from(rawData);
@@ -465,14 +465,12 @@ class Entry {
     };
   }
 
-  /// Maps to Supabase tracker_logs cloud columns
+  /// Maps to Supabase entries cloud columns
   Map<String, dynamic> toCloudMap(String userId) {
     return {
       'id': id,
       'tracker_id': trackerId,
-      'user_id': userId,
-      'log_date': createdAt.toIso8601String().substring(0, 10),
-      'entry_data': values,
+      'data': values,
       'created_at': createdAt.toIso8601String(),
     };
   }

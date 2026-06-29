@@ -14,6 +14,7 @@ import '../services/monetization_service.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../utils/string_utils.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -648,7 +649,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '${corr["variable1"]} & ${corr["variable2"]}',
+                        '${formatMetricName(corr["variable1"] ?? "")} & ${formatMetricName(corr["variable2"] ?? "")}',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: isDark ? Colors.white : Colors.black,
@@ -689,7 +690,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   crossAxisCount: 2,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: 1.2,
+                  childAspectRatio: 0.85,
                 ),
                 itemCount: (_analysis!['trends'] as List).length,
                 itemBuilder: (context, index) {
@@ -723,7 +724,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                (trend['metric'] as String).toUpperCase(),
+                                formatMetricName(trend['metric'] ?? '').toUpperCase(),
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -739,22 +740,57 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                           ],
                         ),
                         if (trend['percentage'] != null)
-                          Text(
-                            trend['percentage'],
+                          Builder(
+                            builder: (context) {
+                              final text = trend['percentage'] as String;
+                              final parenIndex = text.indexOf('(');
+                              if (parenIndex == -1) {
+                                return Text(
+                                  text,
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white : Colors.black,
+                                  ),
+                                );
+                              }
+                              final mainText = text.substring(0, parenIndex).trim();
+                              final subText = text.substring(parenIndex).trim();
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    mainText,
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? Colors.white : Colors.black,
+                                    ),
+                                  ),
+                                  Text(
+                                    subText,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              );
+                            }
+                          ),
+                        Flexible(
+                          child: Text(
+                            trend['description'] ?? '',
                             style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black,
+                              fontSize: 10,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
                             ),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        Text(
-                          trend['description'] ?? '',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),

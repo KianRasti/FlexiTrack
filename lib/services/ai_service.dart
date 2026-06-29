@@ -210,6 +210,7 @@ Provide a deep, empathetic, and actionable analysis of the user's data in STRICT
 
 ### CRITICAL RULES
 - DATA TYPES: Handle 'duration' values (seconds) as time spent. Handle 'slider' (1-10) as granular quality.
+- CLEAN NAMING: For 'variable1', 'variable2', and 'metric', use a clean, user-friendly name in Title Case (e.g., 'Coding Time' or 'Satisfaction'). DO NOT include the type of data input suffix (like '(slider)', '(seconds)', '(count)', etc.) and DO NOT use snake_case.
 - NO PROSE: Return ONLY the raw JSON object. Do not wrap in markdown code blocks.
 """;
 

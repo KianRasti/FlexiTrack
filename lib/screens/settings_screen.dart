@@ -340,10 +340,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         // 1. Delete from cloud if user is authenticated
                         final user = Supabase.instance.client.auth.currentUser;
                         if (user != null) {
-                          await Supabase.instance.client
-                              .from('tracker_logs')
-                              .delete()
-                              .eq('user_id', user.id);
+                          final trackersResponse = await Supabase.instance.client.from('trackers').select('id').eq('user_id', user.id);
+                          final trackerIds = (trackersResponse as List).map((e) => e['id']).toList();
+                          if (trackerIds.isNotEmpty) {
+                            await Supabase.instance.client.from('entries').delete().inFilter('tracker_id', trackerIds);
+                          }
                           await Supabase.instance.client
                               .from('trackers')
                               .delete()

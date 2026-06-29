@@ -26,6 +26,10 @@ class SyncEngine {
     try {
       developer.log('SYNC: Starting Upgrade (Local -> Cloud)...', name: 'SyncEngine');
 
+      // 1. Upload Categories first to prevent FK constraint violations in trackers
+      await _pushCategories(userId);
+
+      // 2. Upload Trackers & Entries
       final localTrackers = await _localDb.getTrackers();
       for (var tracker in localTrackers) {
         await _supabase.from('trackers').upsert(tracker.toCloudMap(userId));
@@ -33,7 +37,7 @@ class SyncEngine {
         final localEntries = await _localDb.getEntries(tracker.id);
         if (localEntries.isNotEmpty) {
           final logsToInsert = localEntries.map((e) => e.toCloudMap(userId)).toList();
-          await _supabase.from('tracker_logs').upsert(logsToInsert);
+          await _supabase.from('entries').upsert(logsToInsert);
         }
       }
 
@@ -51,22 +55,29 @@ class SyncEngine {
     if (userId == null) return;
 
     try {
+      // 1. Nullify categories on trackers first to avoid FK constraint on deletion
+      final deletedCategories = await _localDb.getDeletedCategories();
+      for (var catId in deletedCategories) {
+        try {
+          await _supabase.from('trackers').update({'category_id': null}).eq('category_id', catId).eq('user_id', userId);
+          await _supabase.from('categories').delete().eq('id', catId).eq('user_id', userId);
+        } catch (_) {}
+        await _localDb.permanentlyDeleteCategory(catId);
+      }
+
+      // 2. Handle deleted trackers (delete associated entries first to avoid FK constraint)
       final deletedTrackers = await _localDb.getDeletedTrackers();
       for (var trackerId in deletedTrackers) {
+        await _supabase.from('entries').delete().eq('tracker_id', trackerId);
         await _supabase.from('trackers').delete().eq('id', trackerId).eq('user_id', userId);
         await _localDb.permanentlyDeleteTracker(trackerId);
       }
 
+      // 3. Handle deleted entry logs
       final deletedEntries = await _localDb.getDeletedEntries();
       for (var entryId in deletedEntries) {
-        await _supabase.from('tracker_logs').delete().eq('id', entryId).eq('user_id', userId);
+        await _supabase.from('entries').update({'is_deleted': true}).eq('id', entryId);
         await _localDb.permanentlyDeleteEntry(entryId);
-      }
-
-      final deletedCategories = await _localDb.getDeletedCategories();
-      for (var catId in deletedCategories) {
-        await _supabase.from('categories').delete().eq('id', catId).eq('user_id', userId);
-        await _localDb.permanentlyDeleteCategory(catId);
       }
 
       developer.log('SYNC: Deletions propagated and cleaned up.', name: 'SyncEngine');
@@ -163,19 +174,23 @@ class SyncEngine {
   Future<void> _pushCategories(String userId) async {
     try {
       final localCats = await _localDb.getCategories();
-      if (localCats.isNotEmpty) {
-        final catMaps = localCats.map((c) => {
-          'id': c.id,
-          'name': c.name,
-          'icon': c.icon,
-          'color': c.color,
-          'created_at': c.createdAt.toIso8601String(),
-          'user_id': userId,
-        }).toList();
-        await _supabase.from('categories').upsert(catMaps);
+      for (var c in localCats) {
+        try {
+          final map = {
+            'id': c.id,
+            'name': c.name,
+            'icon': c.icon,
+            'color': c.color,
+            'created_at': c.createdAt.toIso8601String(),
+            'user_id': userId,
+          };
+          await _supabase.from('categories').upsert(map);
+        } catch (e) {
+          developer.log('SYNC WARNING: Could not push category ${c.name}: $e', name: 'SyncEngine');
+        }
       }
     } catch (e) {
-      developer.log('SYNC WARNING: Could not push categories (may not exist in schema).', name: 'SyncEngine');
+      developer.log('SYNC WARNING: Could not push categories: $e', name: 'SyncEngine');
     }
   }
 
@@ -192,7 +207,7 @@ class SyncEngine {
       final localEntries = await _localDb.getEntries(tracker.id);
       if (localEntries.isNotEmpty) {
         final logsToInsert = localEntries.map((e) => e.toCloudMap(userId)).toList();
-        await _supabase.from('tracker_logs').upsert(logsToInsert);
+        await _supabase.from('entries').upsert(logsToInsert);
       }
     }
   }

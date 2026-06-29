@@ -9,7 +9,7 @@ import 'local_database_service.dart';
 /// SupabaseDatabaseService translates between Flutter's local model field names
 /// and the Supabase v2.0 cloud schema field names:
 ///   - Tracker: local 'name'/'schema' <-> cloud 'title'/'ai_schema'
-///   - Entry: local 'entries.data' <-> cloud 'tracker_logs.entry_data' (JSONB)
+///   - Entry: local 'entries.data' <-> cloud 'entries.data' (JSONB)
 ///
 /// Tables that only exist locally (categories, tracker_analyses, overall_analyses,
 /// metadata) return empty/no-op so the DatabaseService proxy works seamlessly.
@@ -20,6 +20,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   String? get _userId => _client.auth.currentUser?.id;
 
   /// Uploads an image to the 'tracker_images' bucket and returns the public URL.
+  @override
   Future<String?> uploadImage(String path, String fileName) async {
     final userId = _userId;
     if (userId == null) return null;
@@ -190,6 +191,12 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     );
 
     if (userId != null) {
+      if (categoryId != null && RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(categoryId)) {
+        final localCat = await LocalDatabaseService.instance.getCategory(categoryId);
+        if (localCat != null) {
+          await syncCategory(localCat);
+        }
+      }
       await _client.from('trackers').insert(tracker.toCloudMap(userId));
     }
     
@@ -205,6 +212,13 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
     final String? categoryId = tracker.categoryId;
     final bool validCatId = categoryId != null && RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(categoryId);
+
+    if (validCatId) {
+      final localCat = await LocalDatabaseService.instance.getCategory(categoryId);
+      if (localCat != null) {
+        await syncCategory(localCat);
+      }
+    }
 
     await _client.from('trackers').update({
       'title': tracker.name,
@@ -224,6 +238,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   @override
   Future<void> deleteTracker(String id) async {
+    await _client.from('entries').delete().eq('tracker_id', id);
     await _client.from('trackers').delete().eq('id', id);
     await LocalDatabaseService.instance.permanentlyDeleteTracker(id);
   }
@@ -244,17 +259,16 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     }
   }
 
-  // ── ENTRIES / TRACKER_LOGS (cloud: tracker_logs with entry_data JSONB) ─────
+  // ── ENTRIES (cloud: entries with data JSONB) ─────
   @override
   Future<List<Entry>> getEntries(String trackerId) async {
     final userId = _userId;
     if (userId == null) return [];
     try {
       final response = await _client
-          .from('tracker_logs')
+          .from('entries')
           .select()
           .eq('tracker_id', trackerId)
-          .eq('user_id', userId)
           .order('created_at', ascending: false);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -275,11 +289,10 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     if (userId == null) return [];
     try {
       final response = await _client
-          .from('tracker_logs')
+          .from('entries')
           .select()
           .eq('tracker_id', trackerId)
-          .eq('user_id', userId)
-          .order('entry_data->>$fieldId', ascending: ascending);
+          .order('data->>$fieldId', ascending: ascending);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
           .toList();
@@ -296,9 +309,9 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     try {
       final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
       final response = await _client
-          .from('tracker_logs')
+          .from('entries')
           .select()
-          .eq('user_id', userId)
+          .inFilter('tracker_id', (await _client.from('trackers').select('id').eq('user_id', userId)).map((e) => e['id']).toList())
           .gte('created_at', sevenDaysAgo.toIso8601String())
           .order('created_at', ascending: false);
       return (response as List)
@@ -321,23 +334,24 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     );
 
     if (userId != null) {
-      await _client.from('tracker_logs').insert(entry.toCloudMap(userId));
+      await _client.from('entries').insert(entry.toCloudMap(userId));
     }
+    await LocalDatabaseService.instance.syncEntry(entry);
     return entry;
   }
 
   @override
   Future<Entry> updateEntry(Entry entry) async {
-    await _client.from('tracker_logs').update({
-      'entry_data': entry.values,
-      'log_date': entry.createdAt.toIso8601String().substring(0, 10),
+    await _client.from('entries').update({
+      'data': entry.values,
     }).eq('id', entry.id);
+    await LocalDatabaseService.instance.syncEntry(entry);
     return entry;
   }
 
   @override
   Future<void> deleteEntry(String id) async {
-    await _client.from('tracker_logs').delete().eq('id', id);
+    await _client.from('entries').update({'is_deleted': true}).eq('id', id);
     await LocalDatabaseService.instance.permanentlyDeleteEntry(id);
   }
 
@@ -365,7 +379,11 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     if (userId == null) return;
     
     // Bulk delete all user records from cloud tables
-    await _client.from('tracker_logs').delete().eq('user_id', userId);
+    final trackersResponse = await _client.from('trackers').select('id').eq('user_id', userId);
+    final trackerIds = (trackersResponse as List).map((e) => e['id']).toList();
+    if (trackerIds.isNotEmpty) {
+      await _client.from('entries').delete().inFilter('tracker_id', trackerIds);
+    }
     await _client.from('trackers').delete().eq('user_id', userId);
   }
 
@@ -384,21 +402,25 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     final userId = _userId;
     if (userId == null) return;
     
-    if (category.isDeleted) {
-      await _client.from('categories').delete().eq('id', category.id);
-      return;
+    try {
+      if (category.isDeleted) {
+        await _client.from('categories').delete().eq('id', category.id);
+        return;
+      }
+      
+      final map = {
+        'id': category.id,
+        'name': category.name,
+        'icon': category.icon,
+        'color': category.color,
+        'created_at': category.createdAt.toIso8601String(),
+        'user_id': userId,
+      };
+      
+      await _client.from('categories').upsert(map);
+    } catch (e) {
+      developer.log('syncCategory ignored error: $e', name: 'Supabase');
     }
-    
-    final map = {
-      'id': category.id,
-      'name': category.name,
-      'icon': category.icon,
-      'color': category.color,
-      'created_at': category.createdAt.toIso8601String(),
-      'user_id': userId,
-    };
-    
-    await _client.from('categories').upsert(map);
   }
 
   @override
@@ -412,15 +434,14 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   Future<void> syncEntry(Entry entry) async {
     final userId = _userId;
     if (userId == null) return;
-    await _client.from('tracker_logs').upsert(entry.toCloudMap(userId));
+    await _client.from('entries').upsert(entry.toCloudMap(userId));
   }
 
   @override
   Future<void> wipeDatabase() async {
     final userId = _userId;
     if (userId == null) return;
-    // Cascading deletes from profiles will handle tracker_logs via tracker_id FK
-    await _client.from('tracker_logs').delete().eq('user_id', userId);
+    await _client.from('entries').delete().inFilter('tracker_id', (await _client.from('trackers').select('id').eq('user_id', userId)).map((e) => e['id']).toList());
     await _client.from('trackers').delete().eq('user_id', userId);
   }
 }

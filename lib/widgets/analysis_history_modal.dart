@@ -6,6 +6,7 @@ import '../providers/app_state.dart';
 import '../utils/theme.dart';
 import 'package:intl/intl.dart';
 import '../models/models.dart';
+import '../utils/string_utils.dart';
 
 void showAnalysisHistoryModal({
   required BuildContext context,
@@ -241,7 +242,7 @@ class _AnalysisHistoryCardState extends State<_AnalysisHistoryCard> {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
-                          '• ${corr["variable1"]} & ${corr["variable2"]}: ${corr["description"]}',
+                          '• ${formatMetricName(corr["variable1"] ?? "")} & ${formatMetricName(corr["variable2"] ?? "")}: ${corr["description"]}',
                           style: const TextStyle(fontSize: 12),
                         ),
                       );
@@ -259,7 +260,7 @@ class _AnalysisHistoryCardState extends State<_AnalysisHistoryCard> {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
-                          '• ${trend["metric"]}: ${trend["description"]}',
+                          '• ${formatMetricName(trend["metric"] ?? "")}: ${trend["description"]}',
                           style: const TextStyle(fontSize: 12),
                         ),
                       );
