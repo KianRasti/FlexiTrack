@@ -1,7 +1,7 @@
 # codemagic.yaml
 workflows:
-  ios-build-workflow:
-    name: FlexiTrack iOS Debug Build
+  ios-simulator-workflow:
+    name: FlexiTrack iOS Simulator Build for Appetize
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -31,7 +31,6 @@ workflows:
 
       - name: Generate Envied Code Files
         script: |
-          # Create the .env files from securely encrypted dashboard environment variables
           echo "SUPABASE_URL=$SUPABASE_URL" > .env
           echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> .env
           echo "REVENUECAT_IOS_KEY=$REVENUECAT_IOS_KEY" >> .env
@@ -44,17 +43,25 @@ workflows:
 
       - name: Initialize Xcode Build Settings
         script: |
-          flutter build ios --config-only --debug --no-codesign
+          # Changed to target the simulator SDK configurations
+          flutter build ios --config-only --simulator
 
       - name: Install CocoaPods
         script: |
           cd ios
           pod install
 
-      - name: Build iOS Application (Unsigned)
+      - name: Build iOS Simulator Application
         script: |
-          flutter build ios --debug --no-codesign
+          # Compiles the simulator binary (.app) instead of a device binary (.ipa)
+          flutter build ios --simulator --debug
+
+      - name: Package Archive for Appetize.io
+        script: |
+          # Appetize requires the compiled layout directory compressed inside a zip folder
+          cd build/ios/iphonesimulator
+          zip -r flexitrack_simulator.zip Runner.app
 
     artifacts:
-      - build/ios/iphonesimulator/*.app
-      - build/ios/iphoneos/*.app
+      # Export the exact zip archive for direct uploading to Appetize
+      - build/ios/iphonesimulator/*.zip
