@@ -6,7 +6,6 @@ workflows:
     max_build_duration: 60
     environment:
       groups:
-        # This matches whatever group name you give to your keys in the dashboard
         - api_keys 
       flutter: stable
       xcode: latest
@@ -15,9 +14,9 @@ workflows:
     triggering:
       events:
         - push
-      branches:
-        - main
-        - testing  # Runs automatically when you push to your testing branch
+      branch_patterns:
+        - pattern: 'main'
+        - pattern: 'testing'
 
     scripts:
       - name: Set up Flutter dependencies
@@ -28,17 +27,14 @@ workflows:
 
       - name: Disable Swift Package Manager Integration
         script: |
-          # Crucial: Fixes the google_mobile_ads / webview dependency deadlock
           flutter config --no-enable-swift-package-manager
 
       - name: Generate Envied Code Files
         script: |
-          # Regenerates your secure keys using the environment variables from your dashboard
           flutter pub run build_runner build --delete-conflicting-outputs
 
       - name: Initialize Xcode Build Settings
         script: |
-          # Forces Flutter to build local project paths and write Generated.xcconfig correctly
           flutter build ios --config-only
 
       - name: Install CocoaPods
