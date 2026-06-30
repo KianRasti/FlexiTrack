@@ -43,7 +43,7 @@ workflows:
 
       - name: Initialize Xcode Build Settings
         script: |
-          # Changed to target the simulator SDK configurations
+          # OPTIMIZED: Changed to match the simulator architecture configuration directly
           flutter build ios --config-only --simulator
 
       - name: Install CocoaPods
@@ -53,15 +53,14 @@ workflows:
 
       - name: Build iOS Simulator Application
         script: |
-          # Compiles the simulator binary (.app) instead of a device binary (.ipa)
           flutter build ios --simulator --debug
 
       - name: Package Archive for Appetize.io
         script: |
-          # Appetize requires the compiled layout directory compressed inside a zip folder
+          # OPTIMIZED: Compresses the Runner.app directory structure into a single deployment zip
           cd build/ios/iphonesimulator
           zip -r flexitrack_simulator.zip Runner.app
 
     artifacts:
-      # Export the exact zip archive for direct uploading to Appetize
+      # OPTIMIZED: Exports the compressed zip bundle ready for immediate download/upload
       - build/ios/iphonesimulator/*.zip
