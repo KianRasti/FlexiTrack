@@ -172,12 +172,16 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         if (mounted) setState(() => _chartGrouping = value);
       });
 
-      final numericFields = _tracker.fields
-          .where((f) => f.type == TrackerFieldType.number)
+      final plottableFields = _tracker.fields
+          .where((f) =>
+              f.type == TrackerFieldType.number ||
+              f.type == TrackerFieldType.slider ||
+              f.type == TrackerFieldType.boolean ||
+              f.type == TrackerFieldType.duration)
           .toList();
 
-      if (_selectedChartFields.isEmpty && numericFields.isNotEmpty) {
-        _selectedChartFields = [numericFields.first.id];
+      if (_selectedChartFields.isEmpty && plottableFields.isNotEmpty) {
+        _selectedChartFields = [plottableFields.first.id];
       }
     });
   }
@@ -435,8 +439,16 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       }
 
       for (var fieldId in _selectedChartFields) {
-        final val = data[fieldId] ?? 0;
-        final numVal = (val is num) ? val.toDouble() : 0.0;
+        final val = data[fieldId];
+        double numVal = 0.0;
+        if (val is num) {
+          numVal = val.toDouble();
+        } else if (val is bool) {
+          numVal = val ? 1.0 : 0.0;
+        } else if (val != null) {
+          final parsed = double.tryParse(val.toString());
+          if (parsed != null) numVal = parsed;
+        }
         grouped[groupKey]![fieldId] =
             (grouped[groupKey]![fieldId] as double) + numVal;
       }
@@ -1049,8 +1061,12 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final numericFields = _tracker.fields
-        .where((f) => f.type == TrackerFieldType.number)
+    final plottableFields = _tracker.fields
+        .where((f) =>
+            f.type == TrackerFieldType.number ||
+            f.type == TrackerFieldType.slider ||
+            f.type == TrackerFieldType.boolean ||
+            f.type == TrackerFieldType.duration)
         .toList();
 
     return Scaffold(
@@ -1087,7 +1103,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           // Basic Chart Placeholder or Implementation
-          if (_entries.isNotEmpty && numericFields.isNotEmpty) ...[
+          if (_entries.isNotEmpty && plottableFields.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -1234,63 +1250,70 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                   const SizedBox(height: 16),
 
                   // Chart Field Filters
-                  if (numericFields.isNotEmpty) ...[
-                    Wrap(
-                      spacing: 8.0,
-                      runSpacing: 4.0,
-                      children: numericFields.map((f) {
-                        final id = f.id;
-                        final isSelected = _selectedChartFields.contains(id);
-                        final fieldColor = _fieldColors[id] ??
-                            _getChartColor(
-                              _tracker.fields.indexWhere((field) => field.id == id),
-                            );
-                        return GestureDetector(
-                          onLongPress: () => _showColorPicker(f),
-                          child: FilterChip(
-                            avatar: CircleAvatar(
-                              backgroundColor: fieldColor,
-                              radius: 5,
-                            ),
-                            label: Text(
-                              f.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isSelected
-                                    ? Colors.white
-                                    : (isDark
-                                          ? Colors.grey[400]
-                                          : Colors.grey[800]),
+                  if (plottableFields.isNotEmpty) ...[
+                    SizedBox(
+                      height: 40,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: plottableFields.length,
+                        itemBuilder: (context, index) {
+                          final f = plottableFields[index];
+                          final id = f.id;
+                          final isSelected = _selectedChartFields.contains(id);
+                          final fieldColor = _fieldColors[id] ??
+                              _getChartColor(
+                                _tracker.fields.indexWhere((field) => field.id == id),
+                              );
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8.0),
+                            child: GestureDetector(
+                              onLongPress: () => _showColorPicker(f),
+                              child: FilterChip(
+                                avatar: CircleAvatar(
+                                  backgroundColor: fieldColor,
+                                  radius: 5,
+                                ),
+                                label: Text(
+                                  f.label,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isDark
+                                              ? Colors.grey[400]
+                                              : Colors.grey[800]),
+                                  ),
+                                ),
+                                selected: isSelected,
+                                selectedColor: fieldColor,
+                                checkmarkColor: Colors.white,
+                                backgroundColor: isDark
+                                    ? Colors.grey[800]
+                                    : Colors.grey[200],
+                                onSelected: (bool selected) {
+                                  setState(() {
+                                    if (selected) {
+                                      _selectedChartFields.add(id);
+                                    } else {
+                                      if (_selectedChartFields.length > 1) {
+                                        _selectedChartFields.remove(id);
+                                      } else {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'At least one field must be selected for the chart.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  });
+                                },
                               ),
                             ),
-                            selected: isSelected,
-                            selectedColor: fieldColor,
-                            checkmarkColor: Colors.white,
-                            backgroundColor: isDark
-                                ? Colors.grey[800]
-                                : Colors.grey[200],
-                            onSelected: (bool selected) {
-                              setState(() {
-                                if (selected) {
-                                  _selectedChartFields.add(id);
-                                } else {
-                                  if (_selectedChartFields.length > 1) {
-                                    _selectedChartFields.remove(id);
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'At least one field must be selected for the chart.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
-                              });
-                            },
-                          ),
-                        );
-                      }).toList(),
+                          );
+                        },
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Center(
@@ -1313,6 +1336,46 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                       child: _chartType == 'line'
                           ? LineChart(
                               LineChartData(
+                                lineTouchData: LineTouchData(
+                                  enabled: true,
+                                  touchTooltipData: LineTouchTooltipData(
+                                    getTooltipColor: (_) => isDark
+                                        ? Colors.grey[850]!
+                                        : Colors.white,
+                                    getTooltipItems: (List<LineBarSpot> touchedSpots) {
+                                      return touchedSpots.map((touchedSpot) {
+                                        final fieldId = _selectedChartFields[touchedSpot.barIndex];
+                                        final field = _tracker.fields.firstWhere((f) => f.id == fieldId);
+                                        final color = _fieldColors[fieldId] ?? colors.primary;
+                                        
+                                        String valueStr = touchedSpot.y.toStringAsFixed(1);
+                                        if (field.type == TrackerFieldType.boolean) {
+                                          valueStr = touchedSpot.y >= 1.0 ? 'Yes' : 'No';
+                                        } else if (field.type == TrackerFieldType.duration) {
+                                          final seconds = touchedSpot.y.toInt();
+                                          if (seconds >= 3600) {
+                                            valueStr = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m';
+                                          } else if (seconds >= 60) {
+                                            valueStr = '${seconds ~/ 60}m ${seconds % 60}s';
+                                          } else {
+                                            valueStr = '${seconds}s';
+                                          }
+                                        } else if (field.unit != null && field.unit!.isNotEmpty) {
+                                          valueStr = '$valueStr ${field.unit}';
+                                        }
+                                        
+                                        return LineTooltipItem(
+                                          '${field.label}: $valueStr',
+                                          TextStyle(
+                                            color: color,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                          ),
+                                        );
+                                      }).toList();
+                                    },
+                                  ),
+                                ),
                                 gridData: const FlGridData(show: false),
                                 titlesData: FlTitlesData(
                                   topTitles: const AxisTitles(
@@ -1441,6 +1504,26 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                           final title =
                                               grouped[groupIndex]['label']
                                                   .toString();
+                                          final fieldId = _selectedChartFields[rodIndex];
+                                          final field = _tracker.fields.firstWhere((f) => f.id == fieldId);
+                                          final color = _fieldColors[fieldId] ?? colors.primary;
+
+                                          String valueStr = rod.toY.toStringAsFixed(1);
+                                          if (field.type == TrackerFieldType.boolean) {
+                                            valueStr = rod.toY >= 1.0 ? 'Yes' : 'No';
+                                          } else if (field.type == TrackerFieldType.duration) {
+                                            final seconds = rod.toY.toInt();
+                                            if (seconds >= 3600) {
+                                              valueStr = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m';
+                                            } else if (seconds >= 60) {
+                                              valueStr = '${seconds ~/ 60}m ${seconds % 60}s';
+                                            } else {
+                                              valueStr = '${seconds}s';
+                                            }
+                                          } else if (field.unit != null && field.unit!.isNotEmpty) {
+                                            valueStr = '$valueStr ${field.unit}';
+                                          }
+
                                           return BarTooltipItem(
                                             '$title\n',
                                             TextStyle(
@@ -1448,17 +1531,15 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                                   ? Colors.white
                                                   : Colors.black,
                                               fontWeight: FontWeight.bold,
-                                              fontSize: 14,
+                                              fontSize: 12,
                                             ),
                                             children: <TextSpan>[
                                               TextSpan(
-                                                text: (rod.toY).toStringAsFixed(
-                                                  1,
-                                                ),
+                                                text: '${field.label}: $valueStr',
                                                 style: TextStyle(
-                                                  color: colors.primary,
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w500,
+                                                  color: color,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
                                                 ),
                                               ),
                                             ],
