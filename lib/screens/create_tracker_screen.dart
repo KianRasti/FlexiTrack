@@ -53,7 +53,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       return;
     }
 
-    if (appState.trackers.length >= 5) {
+    if (appState.trackers.length >= 7) {
       showTrackerLimitModal(context);
       return;
     }
@@ -150,12 +150,12 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
     final appState = Provider.of<AppState>(context, listen: false);
 
-    if (appState.trackers.length >= 3 && !appState.isPro) {
+    if (appState.trackers.length >= 7 && !appState.isPro) {
       if (!mounted) return;
       await showPremiumUpgradeDialog(
         context: context,
         title: 'Limit Reached',
-        body: 'You\'ve reached the limit of 3 active trackers on the Free tier.',
+        body: 'You\'ve reached the limit of 7 active trackers on the Free tier.',
         limitText: 'Trackers Limit: ${appState.trackers.length} / ${MonetizationService.maxFreeTrackers} used',
         onUpgradeSuccess: () {
           _executeSave();

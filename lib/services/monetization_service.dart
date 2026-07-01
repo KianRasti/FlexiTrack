@@ -12,7 +12,7 @@ class MonetizationService {
   MonetizationService._init();
 
   // Tier Limits
-  static const int maxFreeTrackers = 3;
+  static const int maxFreeTrackers = 7;
   static const int maxFreeAnalysesPerMonth = 5;
 
   bool _isPro = false;

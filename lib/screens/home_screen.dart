@@ -498,7 +498,7 @@ class SwipeableTrackerCard extends StatelessWidget {
               }
 
               // Free tier
-              if (appState.trackers.length >= 5) {
+              if (appState.trackers.length >= 7) {
                 showTrackerLimitModal(context);
                 return;
               }

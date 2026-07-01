@@ -441,7 +441,7 @@ class _MainLayoutState extends State<MainLayout> {
               }
             };
 
-            if (appState.trackers.length >= 3 && !appState.isPro) {
+            if (appState.trackers.length >= 7 && !appState.isPro) {
               attemptProAction(context, navigateAndShowSnackBar);
             } else {
               await navigateAndShowSnackBar();

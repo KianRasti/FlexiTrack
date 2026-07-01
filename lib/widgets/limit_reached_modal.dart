@@ -297,7 +297,7 @@ void showTrackerLimitModal(BuildContext context) {
     builder: (ctx) => LimitReachedModal(
       headline: 'Tracking Limit Reached',
       body:
-          "You've reached the free limit of 5 active trackers. Upgrade to Pro for unlimited trackers and cloud sync.",
+          "You've reached the free limit of 7 active trackers. Upgrade to Pro for unlimited trackers and cloud sync.",
       primaryButtonText: r'Upgrade to Pro ($7.99/mo)',
       tertiaryButtonText: 'Manage existing trackers',
       onPrimary: () {
