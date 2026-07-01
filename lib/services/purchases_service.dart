@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
 import '../utils/theme.dart';
+import '../env/env.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -15,9 +16,9 @@ class PurchasesService {
       
       // Configure RevenueCat using your Public SDK key
       if (Platform.isIOS) {
-        await Purchases.configure(PurchasesConfiguration('test_lmJUJhyaIYDgqhvUJsMrpFVSyQi'));
+        await Purchases.configure(PurchasesConfiguration(Env.revenueCatIosKey));
       } else if (Platform.isAndroid) {
-        await Purchases.configure(PurchasesConfiguration('test_lmJUJhyaIYDgqhvUJsMrpFVSyQi'));
+        await Purchases.configure(PurchasesConfiguration(Env.revenueCatAndroidKey));
       }
 
       // Bind the RevenueCat user to the Supabase User ID if already authenticated
