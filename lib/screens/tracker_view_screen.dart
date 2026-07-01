@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -36,12 +37,123 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   String _chartType = 'line';
   String _chartGrouping = 'daily';
   List<String> _selectedChartFields = [];
+  Map<String, Color> _fieldColors = {};
 
   @override
   void initState() {
     super.initState();
     _tracker = widget.tracker;
     _fetchData();
+    _loadFieldColors();
+  }
+
+  Future<void> _loadFieldColors() async {
+    final prefs = await SharedPreferences.getInstance();
+    
+    final List<Color> beautifulColors = [
+      const Color(0xFF6750A4), // Purple
+      Colors.orange,
+      Colors.green,
+      Colors.blue,
+      Colors.redAccent,
+      Colors.teal,
+      Colors.pink,
+      Colors.indigo,
+      Colors.amber,
+      Colors.cyan,
+    ];
+
+    final Map<String, Color> loadedColors = {};
+    int index = 0;
+    for (var field in _tracker.fields) {
+      final key = 'tracker_field_color_${_tracker.id}_${field.id}';
+      final savedHex = prefs.getString(key);
+      if (savedHex != null) {
+        loadedColors[field.id] = Color(int.parse(savedHex.replaceFirst('#', 'ff'), radix: 16));
+      } else {
+        final defaultColor = beautifulColors[index % beautifulColors.length];
+        final hexStr = defaultColor.value.toRadixString(16).substring(2);
+        await prefs.setString(key, '#$hexStr');
+        loadedColors[field.id] = defaultColor;
+      }
+      index++;
+    }
+    if (mounted) {
+      setState(() {
+        _fieldColors = loadedColors;
+      });
+    }
+  }
+
+  void _showColorPicker(TrackerField field) {
+    final colors = [
+      const Color(0xFF6750A4),
+      Colors.blue,
+      Colors.cyan,
+      Colors.teal,
+      Colors.green,
+      Colors.lightGreen,
+      Colors.amber,
+      Colors.orange,
+      Colors.deepOrange,
+      Colors.redAccent,
+      Colors.pink,
+      Colors.purple,
+      Colors.indigo,
+      Colors.blueGrey,
+    ];
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return AlertDialog(
+          title: Text('Select Color for ${field.label}'),
+          content: SingleChildScrollView(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: colors.map((color) {
+                final isCurrent = _fieldColors[field.id]?.value == color.value;
+                return GestureDetector(
+                  onTap: () async {
+                    Navigator.pop(context);
+                    final prefs = await SharedPreferences.getInstance();
+                    final key = 'tracker_field_color_${_tracker.id}_${field.id}';
+                    final hexStr = color.value.toRadixString(16).substring(2);
+                    await prefs.setString(key, '#$hexStr');
+                    setState(() {
+                      _fieldColors[field.id] = color;
+                    });
+                  },
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: isCurrent
+                          ? Border.all(
+                              color: isDark ? Colors.white : Colors.black,
+                              width: 3,
+                            )
+                          : null,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _fetchData() async {
@@ -1129,45 +1241,67 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                       children: numericFields.map((f) {
                         final id = f.id;
                         final isSelected = _selectedChartFields.contains(id);
-                        return FilterChip(
-                          label: Text(
-                            f.label,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isSelected
-                                  ? Colors.white
-                                  : (isDark
-                                        ? Colors.grey[400]
-                                        : Colors.grey[800]),
+                        final fieldColor = _fieldColors[id] ??
+                            _getChartColor(
+                              _tracker.fields.indexWhere((field) => field.id == id),
+                            );
+                        return GestureDetector(
+                          onLongPress: () => _showColorPicker(f),
+                          child: FilterChip(
+                            avatar: CircleAvatar(
+                              backgroundColor: fieldColor,
+                              radius: 5,
                             ),
-                          ),
-                          selected: isSelected,
-                          selectedColor: colors.primary,
-                          checkmarkColor: Colors.white,
-                          backgroundColor: isDark
-                              ? Colors.grey[800]
-                              : Colors.grey[200],
-                          onSelected: (bool selected) {
-                            setState(() {
-                              if (selected) {
-                                _selectedChartFields.add(id);
-                              } else {
-                                if (_selectedChartFields.length > 1) {
-                                  _selectedChartFields.remove(id);
+                            label: Text(
+                              f.label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isSelected
+                                    ? Colors.white
+                                    : (isDark
+                                          ? Colors.grey[400]
+                                          : Colors.grey[800]),
+                              ),
+                            ),
+                            selected: isSelected,
+                            selectedColor: fieldColor,
+                            checkmarkColor: Colors.white,
+                            backgroundColor: isDark
+                                ? Colors.grey[800]
+                                : Colors.grey[200],
+                            onSelected: (bool selected) {
+                              setState(() {
+                                if (selected) {
+                                  _selectedChartFields.add(id);
                                 } else {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'At least one field must be selected for the chart.',
+                                  if (_selectedChartFields.length > 1) {
+                                    _selectedChartFields.remove(id);
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'At least one field must be selected for the chart.',
+                                        ),
                                       ),
-                                    ),
-                                  );
+                                    );
+                                  }
                                 }
-                              }
-                            });
-                          },
+                              });
+                            },
+                          ),
                         );
                       }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Text(
+                        'Tip: Long-press any tag above to customize its chart color.',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: isDark ? Colors.grey[500] : Colors.grey[600],
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -1234,9 +1368,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                     );
                                   }).toList();
 
-                                  final color = _getChartColor(
-                                    _selectedChartFields.indexOf(fieldId),
-                                  );
+                                  final color = _fieldColors[fieldId] ??
+                                      _getChartColor(
+                                        _tracker.fields.indexWhere((f) => f.id == fieldId),
+                                      );
 
                                   return LineChartBarData(
                                     spots: spots,
@@ -1341,11 +1476,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                                       ) {
                                         return BarChartRodData(
                                           toY: e.value[fieldId] ?? 0.0,
-                                          color: _getChartColor(
-                                            _selectedChartFields.indexOf(
-                                              fieldId,
-                                            ),
-                                          ),
+                                           color: _fieldColors[fieldId] ??
+                                               _getChartColor(
+                                                 _tracker.fields.indexWhere((f) => f.id == fieldId),
+                                               ),
                                           width: 16,
                                           borderRadius:
                                               const BorderRadius.vertical(
