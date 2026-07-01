@@ -215,19 +215,17 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   }
 
   void _showCreateCategoryBottomSheet() {
-    attemptProAction(context, () {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (context) => const CreateCategoryBottomSheet(),
-      ).then((newCategory) {
-        if (newCategory != null && newCategory is Category) {
-          setState(() {
-            _selectedCategory = newCategory.id;
-          });
-        }
-      });
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => const CreateCategoryBottomSheet(),
+    ).then((newCategory) {
+      if (newCategory != null && newCategory is Category) {
+        setState(() {
+          _selectedCategory = newCategory.id;
+        });
+      }
     });
   }
 
