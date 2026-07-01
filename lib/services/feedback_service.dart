@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:io';
@@ -13,13 +12,12 @@ class FeedbackService {
     String? email,
   }) async {
     try {
-      final storage = const FlutterSecureStorage();
-      final kitechId = await storage.read(key: 'kitech_id') ?? 'unknown';
       final packageInfo = await PackageInfo.fromPlatform();
+      final user = Supabase.instance.client.auth.currentUser;
 
       final payload = {
         "header": {
-          "kitech_id": kitechId,
+          "user_id": user?.id ?? 'anonymous',
           "email": email,
           "app_version": "${packageInfo.version}+${packageInfo.buildNumber}",
         },
@@ -37,7 +35,6 @@ class FeedbackService {
       developer.log('Submitting feedback: ${jsonEncode(payload)}');
 
       // Submit feedback to Supabase app_feedback table
-      final user = Supabase.instance.client.auth.currentUser;
       if (user != null) {
         await Supabase.instance.client.from('app_feedback').insert({
           'user_id': user.id,
