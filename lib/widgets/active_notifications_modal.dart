@@ -232,6 +232,26 @@ IconData _getCategoryIcon(String iconName) {
       return Icons.fastfood;
     case 'spa':
       return Icons.spa;
+    case 'work':
+      return Icons.work;
+    case 'school':
+      return Icons.school;
+    case 'travel':
+      return Icons.flight;
+    case 'social':
+      return Icons.people;
+    case 'meditation':
+      return Icons.self_improvement;
+    case 'sleep':
+      return Icons.bedtime;
+    case 'water':
+      return Icons.water_drop;
+    case 'pet':
+      return Icons.pets;
+    case 'music':
+      return Icons.music_note;
+    case 'shopping':
+      return Icons.shopping_cart;
     default:
       return Icons.category;
   }
