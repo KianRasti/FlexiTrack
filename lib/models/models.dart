@@ -465,8 +465,10 @@ class Entry {
     };
   }
 
-  /// Maps to Supabase entries cloud columns
-  Map<String, dynamic> toCloudMap(String userId) {
+  /// Maps to Supabase entries cloud columns.
+  /// Note: the entries table has no user_id column — ownership is established
+  /// via the tracker_id FK chain (tracker.user_id). Do not add user_id here.
+  Map<String, dynamic> toCloudMap() {
     return {
       'id': id,
       'tracker_id': trackerId,

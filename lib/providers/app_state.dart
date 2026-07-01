@@ -189,7 +189,14 @@ class AppState extends ChangeNotifier {
 
       final user = Supabase.instance.client.auth.currentUser;
       if (user != null) {
-        developer.log('User ID: ${user.id}', name: 'Auth');
+        // Set the correct DB backend at cold start before any data fetch.
+        // Signed-in (non-anonymous) users get cloud sync; guests stay local.
+        final isSignedIn = !user.isAnonymous;
+        if (isSignedIn) {
+          DatabaseService.instance.useSupabase();
+          developer.log('Auth: Signed-in user detected at cold start. Using Supabase.', name: 'Auth');
+        }
+        developer.log('User ID: ${user.id}, isSignedIn: $isSignedIn', name: 'Auth');
         await PurchasesService.bindUser(user.id);
         await fetchUserProfile(user.id);
       }
@@ -298,10 +305,17 @@ class AppState extends ChangeNotifier {
         }
 
         // 2. Configure Database Source
-        if (currentIsPro) {
+        // Cloud sync is a benefit of being signed in, NOT a Pro exclusive.
+        // Pro vs Free only determines usage limits (tracker count, ad-free AI).
+        // Anonymous/guest users always stay on local SQLite.
+        final currentUser = Supabase.instance.client.auth.currentUser;
+        final isSignedIn = currentUser != null && !currentUser.isAnonymous;
+        if (isSignedIn) {
           DatabaseService.instance.useSupabase();
+          developer.log('DB: Using Supabase (signed-in user: $userId).', name: 'AppState');
         } else {
           DatabaseService.instance.useLocal();
+          developer.log('DB: Using local SQLite (anonymous/guest user).', name: 'AppState');
         }
 
         // 3. Update persistent state

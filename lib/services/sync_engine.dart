@@ -36,7 +36,7 @@ class SyncEngine {
 
         final localEntries = await _localDb.getEntries(tracker.id);
         if (localEntries.isNotEmpty) {
-          final logsToInsert = localEntries.map((e) => e.toCloudMap(userId)).toList();
+          final logsToInsert = localEntries.map((e) => e.toCloudMap()).toList();
           await _supabase.from('entries').upsert(logsToInsert);
         }
       }
@@ -206,7 +206,7 @@ class SyncEngine {
     for (var tracker in localTrackers) {
       final localEntries = await _localDb.getEntries(tracker.id);
       if (localEntries.isNotEmpty) {
-        final logsToInsert = localEntries.map((e) => e.toCloudMap(userId)).toList();
+        final logsToInsert = localEntries.map((e) => e.toCloudMap()).toList();
         await _supabase.from('entries').upsert(logsToInsert);
       }
     }

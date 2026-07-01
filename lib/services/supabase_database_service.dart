@@ -269,6 +269,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
           .from('entries')
           .select()
           .eq('tracker_id', trackerId)
+          .eq('is_deleted', false)
           .order('created_at', ascending: false);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -292,6 +293,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
           .from('entries')
           .select()
           .eq('tracker_id', trackerId)
+          .eq('is_deleted', false)
           .order('data->>$fieldId', ascending: ascending);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -312,6 +314,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
           .from('entries')
           .select()
           .inFilter('tracker_id', (await _client.from('trackers').select('id').eq('user_id', userId)).map((e) => e['id']).toList())
+          .eq('is_deleted', false)
           .gte('created_at', sevenDaysAgo.toIso8601String())
           .order('created_at', ascending: false);
       return (response as List)
@@ -334,7 +337,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     );
 
     if (userId != null) {
-      await _client.from('entries').insert(entry.toCloudMap(userId));
+      await _client.from('entries').insert(entry.toCloudMap());
     }
     await LocalDatabaseService.instance.syncEntry(entry);
     return entry;
@@ -434,7 +437,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   Future<void> syncEntry(Entry entry) async {
     final userId = _userId;
     if (userId == null) return;
-    await _client.from('entries').upsert(entry.toCloudMap(userId));
+    await _client.from('entries').upsert(entry.toCloudMap());
   }
 
   @override

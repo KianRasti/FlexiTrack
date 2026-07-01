@@ -165,7 +165,7 @@ Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) asyn
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Upgrade to Pro to unlock cloud backup, custom notification pings, custom avatars, and deep AI insights.',
+              'Upgrade to Pro for unlimited trackers, ad-free AI analysis, custom notification pings, and custom avatars.\n\nCloud backup is free for all signed-in users.',
               style: TextStyle(
                 color: isDark ? Colors.white : Colors.black87,
                 fontSize: 14,
