@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -724,22 +726,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: () {
-                  _appState.toggleProStatus(false);
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Switched back to Free Tier (local test only).')),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red,
-                  side: const BorderSide(color: Colors.red),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              if (kDebugMode) ...[
+                OutlinedButton(
+                  onPressed: () {
+                    _appState.toggleProStatus(false);
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Switched back to Free Tier (local test only).')),
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Cancel Subscription (Debug Bypass)'),
                 ),
-                child: const Text('Cancel Subscription (Local Test)'),
-              ),
+                const SizedBox(height: 12),
+              ] else ...[
+                OutlinedButton(
+                  onPressed: () async {
+                    final Uri url = Uri.parse(Platform.isAndroid
+                        ? 'https://play.google.com/store/account/subscriptions'
+                        : 'https://apps.apple.com/account/subscriptions');
+                    if (await canLaunchUrl(url)) {
+                      await launchUrl(url, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isDark ? Colors.grey[400] : Colors.grey[700],
+                    side: BorderSide(color: isDark ? Colors.grey[700]! : Colors.grey[400]!),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Manage / Cancel Subscriptions'),
+                ),
+                const SizedBox(height: 12),
+              ],
             ],
           ),
         );

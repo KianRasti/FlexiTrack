@@ -422,6 +422,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> toggleProStatus([bool? force]) async {
+    if (!kDebugMode && force == null) {
+      developer.log('Manual toggleProStatus() bypass is disabled in release builds', name: 'AppState');
+      return;
+    }
     // Debug method used in settings
     final newPro = force ?? !isPro;
     if (_profile != null) {
