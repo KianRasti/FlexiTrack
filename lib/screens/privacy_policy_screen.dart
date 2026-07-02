@@ -53,12 +53,12 @@ Accuracy: AI models can "hallucinate" or provide incorrect data. FlexiTrack does
 3. USER ACCOUNTS & DATA
 Local-First: You acknowledge that your data is stored locally on your device. FlexiTrack is not responsible for data loss due to device damage, theft, or app uninstallation.
 
-Shadow UUID: You agree to the use of an anonymous "Shadow UUID" for app health monitoring as described in our Privacy Policy.
+Anonymous Analytics: You agree that the app may collect anonymous, non-identifiable usage data (such as feature engagement counts and app health signals) to improve the service.
 
 Waitlist: Joining the "Founding Members" waitlist does not guarantee immediate access to premium features.
 
 4. SUBSCRIPTIONS & MONETIZATION
-Tiered Access: Access to certain features (e.g., more than 3 trackers, custom notifications) requires an active subscription to the Advanced or Pro tiers.
+Tiered Access: Free-tier users can create up to 7 active trackers. Access to unlimited trackers, advanced AI analysis, cloud sync, and premium features requires an active FlexiTrack Pro subscription.
 
 Ads: Free-tier users may be offered the option to view "Rewarded Ads." These ads are provided by third-party networks, and FlexiTrack is not responsible for their content.
 

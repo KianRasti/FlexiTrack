@@ -20,11 +20,21 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
+    // PRODUCTION SIGNING — reads from android/key.properties (gitignored)
+    signingConfigs {
+        create("release") {
+            val keystoreProperties = java.util.Properties()
+            val keystoreFile = rootProject.file("key.properties")
+            if (keystoreFile.exists()) keystoreProperties.load(keystoreFile.inputStream())
+            keyAlias = keystoreProperties["keyAlias"] as String
+            keyPassword = keystoreProperties["keyPassword"] as String
+            storeFile = file(rootProject.file(keystoreProperties["storeFile"] as String).absolutePath)
+            storePassword = keystoreProperties["storePassword"] as String
+        }
+    }
+
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.kitech.flexitrack"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -34,9 +44,7 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
@@ -44,6 +52,7 @@ android {
 flutter {
     source = "../.."
 }
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

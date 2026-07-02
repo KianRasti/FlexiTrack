@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
@@ -12,7 +13,9 @@ import '../env/env.dart';
 class PurchasesService {
   static Future<void> init() async {
     try {
-      await Purchases.setLogLevel(LogLevel.debug);
+      if (kDebugMode) {
+        await Purchases.setLogLevel(LogLevel.debug);
+      }
       
       // Configure RevenueCat using your Public SDK key
       if (Platform.isIOS) {
