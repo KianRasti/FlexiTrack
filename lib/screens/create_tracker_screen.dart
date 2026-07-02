@@ -43,6 +43,106 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     super.dispose();
   }
 
+  void _showExamplesBottomSheet() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    final examples = [
+      {
+        'title': '🏋️ Gym Workouts',
+        'desc': 'Track exercises, weight, sets, reps, and wellness.',
+        'prompt': 'Track my gym workouts. I need to record the muscle group, exercise name, weight lifted, sets, reps, and a notes field for any pain or energy levels.'
+      },
+      {
+        'title': '😴 Sleep & Mood Log',
+        'desc': 'Monitor sleep quality, duration, and bedtime routine.',
+        'prompt': 'Create a sleep and mood log. Track bedtime, wakeup time, hours of sleep, mood rating from 1 to 10, dream summary, and caffeine intake before bed.'
+      },
+      {
+        'title': '📈 Daily Productivity',
+        'desc': 'Log focused hours, project names, and goals.',
+        'prompt': 'Track my daily work hours and focus. Record the project name, total hours focused, tasks completed, distraction level (low, medium, high), and a checkbox for whether I hit my daily goal.'
+      },
+      {
+        'title': '💧 Hydration & Nutrition',
+        'desc': 'Track water intake, calories, and food logs.',
+        'prompt': 'Log my daily food and hydration. I want to input total water in ml, primary meals eaten, calorie estimate, sugary snack count, and how my digestion felt.'
+      },
+      {
+        'title': '📚 Book Reading Habits',
+        'desc': 'Keep logs of pages, book title, and reading time.',
+        'prompt': 'Track my reading progress. I want to record the book title, pages read today, time spent in minutes, key takeaways, and a rating of how interesting the chapter was.'
+      },
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Example Tracker Prompts',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: examples.length,
+                  separatorBuilder: (_, __) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final item = examples[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        item['title']!,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: colors.primary,
+                        ),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4.0),
+                        child: Text(item['desc']!),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        setState(() {
+                          _promptController.text = item['prompt']!;
+                        });
+                        Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _handleSendPrompt() {
     final appState = Provider.of<AppState>(context, listen: false);
     final prompt = _promptController.text.trim();
@@ -444,7 +544,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           TextButton.icon(
-                            onPressed: () {},
+                            onPressed: _showExamplesBottomSheet,
                             icon: const Icon(
                               Icons.auto_awesome,
                               size: 18,

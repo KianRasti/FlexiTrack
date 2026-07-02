@@ -10,7 +10,7 @@ class AdService {
   RewardedAd? _rewardedAd;
   bool _isAdLoaded = false;
 
-  // PRODUCTION GOOGLE ADMOB AD UNIT IDs
+  // PRODUCTION GOOGLE AD UNIT IDs
   final String _adUnitId = Platform.isAndroid
       ? 'ca-app-pub-9222313122087860/3046991463'
       : 'ca-app-pub-9222313122087860/2474359327';

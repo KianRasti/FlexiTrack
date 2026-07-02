@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
@@ -13,9 +12,7 @@ import '../env/env.dart';
 class PurchasesService {
   static Future<void> init() async {
     try {
-      if (kDebugMode) {
-        await Purchases.setLogLevel(LogLevel.debug);
-      }
+      await Purchases.setLogLevel(LogLevel.debug);
       
       // Configure RevenueCat using your Public SDK key
       if (Platform.isIOS) {
@@ -53,14 +50,8 @@ class PurchasesService {
 
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
   try {
-    // Check if offerings are configured and loaded successfully from the network
-    final offerings = await Purchases.getOfferings();
-    if (offerings.all.isEmpty || offerings.current == null) {
-      throw Exception("No offerings configured or available in RevenueCat");
-    }
-
     // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
-    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro_tier");
+    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro");
 
     // Check if the user successfully completed a test purchase in the sandbox or is already Pro
     if (paywallResult == PaywallResult.purchased || 
@@ -79,25 +70,7 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
       debugPrint("User closed the paywall without subscribing.");
     }
   } catch (e) {
-    debugPrint("Error showing RevenueCat paywall: $e");
-    if (!context.mounted) return;
-    
-    // Show error dialog to the user explaining that the paywall could not be loaded
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Store Connection Failed'),
-        content: Text(
-          'We were unable to open the premium subscription page. Please check your internet connection or try again later.\n\nDetails: ${e.toString()}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+    debugPrint("Error showing paywall: $e");
   }
 }
 
