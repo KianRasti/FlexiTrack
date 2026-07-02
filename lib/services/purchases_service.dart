@@ -8,7 +8,6 @@ import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
 import '../utils/theme.dart';
 import '../env/env.dart';
-import '../screens/subscription_page.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -51,12 +50,6 @@ class PurchasesService {
 
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
   try {
-    // Check if offerings are configured and loaded successfully from the network
-    final offerings = await Purchases.getOfferings();
-    if (offerings.all.isEmpty || offerings.current == null) {
-      throw Exception("No offerings configured or available in RevenueCat");
-    }
-
     // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
     final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro_tier");
 
@@ -77,22 +70,7 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
       debugPrint("User closed the paywall without subscribing.");
     }
   } catch (e) {
-    debugPrint("Error showing RevenueCat paywall, falling back to custom SubscriptionPage: $e");
-    if (!context.mounted) return;
-    
-    // Launch custom SubscriptionPage
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SubscriptionPage(featureName: 'Pro')),
-    );
-    
-    // Re-verify if they upgraded successfully
-    if (context.mounted) {
-      final appState = Provider.of<AppState>(context, listen: false);
-      if (appState.isPro) {
-        onSuccess();
-      }
-    }
+    debugPrint("Error showing paywall: $e");
   }
 }
 
