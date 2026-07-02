@@ -53,7 +53,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       return;
     }
 
-    if (appState.trackers.length >= 7) {
+    if (!appState.canCreateTracker) {
       showTrackerLimitModal(context);
       return;
     }
@@ -150,7 +150,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
 
     final appState = Provider.of<AppState>(context, listen: false);
 
-    if (appState.trackers.length >= 7 && !appState.isPro) {
+    if (!appState.canCreateTracker) {
       if (!mounted) return;
       await showPremiumUpgradeDialog(
         context: context,

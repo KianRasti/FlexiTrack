@@ -51,22 +51,7 @@ class AuthService {
     }
   }
 
-  /// Priority 4: Update In-App Display Name
-  Future<void> updateDisplayName(String name) async {
-    try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) throw Exception('No authenticated user found.');
 
-      await _supabase.from('profiles').update({
-        'full_name': name,
-      }).eq('id', user.id);
-      
-      developer.log('AUTH: Display name updated to $name', name: 'AuthService');
-    } catch (e) {
-      developer.log('AUTH ERROR updating display name: $e', name: 'AuthService');
-      rethrow;
-    }
-  }
 
   /// Priority 2: Native Google Sign-In Exchange
   Future<AuthResponse> signInWithGoogle() async {

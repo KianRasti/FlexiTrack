@@ -38,6 +38,11 @@ class AppState extends ChangeNotifier {
   bool get isPro => _profile?.isPro ?? false;
   static int get maxTrackersFree => MonetizationService.maxFreeTrackers;
   
+  bool get canCreateTracker {
+    if (isPro) return true;
+    return trackers.length < maxTrackersFree;
+  }
+  
   // Settings & Telemetry (General State)
   bool notificationsEnabled = true;
   int failedDeliveries = 0;

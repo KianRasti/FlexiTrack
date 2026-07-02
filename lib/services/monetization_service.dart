@@ -29,8 +29,7 @@ class MonetizationService {
     switch (feature) {
       case MonetizationFeature.createTracker:
         final currentCount = await trackersCount;
-        // Allow if under limit or if current session has a bonus
-        return currentCount < (maxFreeTrackers + bonusTrackers);
+        return currentCount < maxFreeTrackers;
       
       case MonetizationFeature.aiAnalysis:
         return _freeAnalysesUsed < maxFreeAnalysesPerMonth;

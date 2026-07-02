@@ -8,7 +8,6 @@ import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
 import '../utils/theme.dart';
 import '../env/env.dart';
-import '../screens/subscription_page.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -77,22 +76,25 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
       debugPrint("User closed the paywall without subscribing.");
     }
   } catch (e) {
-    debugPrint("Error showing RevenueCat paywall, falling back to custom SubscriptionPage: $e");
+    debugPrint("Error showing RevenueCat paywall: $e");
     if (!context.mounted) return;
     
-    // Launch custom SubscriptionPage
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SubscriptionPage(featureName: 'Pro')),
+    // Show error dialog to the user explaining that the paywall could not be loaded
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Store Connection Failed'),
+        content: Text(
+          'We were unable to open the premium subscription page. Please check your internet connection or try again later.\n\nDetails: ${e.toString()}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     );
-    
-    // Re-verify if they upgraded successfully
-    if (context.mounted) {
-      final appState = Provider.of<AppState>(context, listen: false);
-      if (appState.isPro) {
-        onSuccess();
-      }
-    }
   }
 }
 
