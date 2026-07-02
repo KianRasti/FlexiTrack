@@ -51,7 +51,7 @@ class PurchasesService {
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
   try {
     // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
-    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro_tier");
+    final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro");
 
     // Check if the user successfully completed a test purchase in the sandbox or is already Pro
     if (paywallResult == PaywallResult.purchased || 

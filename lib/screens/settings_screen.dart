@@ -693,7 +693,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     final customerInfo = await Purchases.restorePurchases();
                     if (context.mounted) Navigator.pop(context);
                     
-                    if (customerInfo.entitlements.all["pro_tier"]?.isActive == true) {
+                    if (customerInfo.entitlements.all["pro"]?.isActive == true) {
                       _appState.toggleProStatus(true);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
