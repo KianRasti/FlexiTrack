@@ -10,10 +10,10 @@ class AdService {
   RewardedAd? _rewardedAd;
   bool _isAdLoaded = false;
 
-  // OFFICIAL GOOGLE TEST AD UNIT IDs
+  // PRODUCTION GOOGLE AD UNIT IDs
   final String _adUnitId = Platform.isAndroid
-      ? 'ca-app-pub-3940256099942544/5224354917'
-      : 'ca-app-pub-3940256099942544/1712485313';
+      ? 'ca-app-pub-9222313122087860/3046991463'
+      : 'ca-app-pub-9222313122087860/2474359327';
 
   void loadRewardedAd() {
     RewardedAd.load(
