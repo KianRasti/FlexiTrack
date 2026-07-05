@@ -92,18 +92,15 @@ class MainLayout extends StatefulWidget {
 
 class _MainLayoutState extends State<MainLayout> {
   int _selectedIndex = 0;
-  final GlobalKey _one = GlobalKey();
-  final GlobalKey _two = GlobalKey();
-  final GlobalKey _three = GlobalKey();
+  final GlobalKey _one = GlobalKey(); // Summary Card
+  final GlobalKey _two = GlobalKey(); // FAB Add Tracker
+  final GlobalKey _three = GlobalKey(); // Profile Nav Item
+  final GlobalKey _four = GlobalKey(); // Analysis Nav Item
+  final GlobalKey _five = GlobalKey(); // Settings Nav Item
   StreamSubscription<Uri>? _deepLinkSub;
   VoidCallback? _appStateListener;
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const ProfileScreen(),
-    const AnalysisScreen(),
-    const SettingsScreen(),
-  ];
+  late final List<Widget> _screens;
 
   void _onItemTapped(int index) {
     setState(() {
@@ -142,9 +139,28 @@ class _MainLayoutState extends State<MainLayout> {
     });
   }
 
+  void _startShowcase() {
+    // Reset index to Home Screen so the summary card is visible
+    setState(() {
+      _selectedIndex = 0;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _screens = [
+      HomeScreen(
+        summaryCardKey: _one,
+        onStartShowcase: _startShowcase,
+      ),
+      const ProfileScreen(),
+      const AnalysisScreen(),
+      const SettingsScreen(),
+    ];
     AdService.instance.loadRewardedAd();
     _initDeepLinks();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -183,7 +199,7 @@ class _MainLayoutState extends State<MainLayout> {
     final prefs = await SharedPreferences.getInstance();
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
     if (isFirstLaunch && mounted) {
-      ShowCaseWidget.of(context).startShowCase([_one, _two, _three]);
+      ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
       await prefs.setBool('is_first_launch', false);
     }
   }
@@ -401,9 +417,9 @@ class _MainLayoutState extends State<MainLayout> {
       extendBody: true, // required for floating nav bar overlap
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
-        key: _one,
-        title: 'Add New Tracker',
-        description: 'Create a new customized tracker. Define your own metrics or let our AI auto-generate a structure for you.',
+        key: _two,
+        title: 'Create Custom Trackers',
+        description: 'Launch new habit metrics, log parameters, or let our AI auto-generate customized tracking schemas based on your goal descriptions.',
         child: FloatingActionButton(
           onPressed: () async {
             final appState = Provider.of<AppState>(context, listen: false);
@@ -464,20 +480,25 @@ class _MainLayoutState extends State<MainLayout> {
           children: <Widget>[
             _buildNavItem(Icons.list_alt, 'Trackers', 0, colors),
             Showcase(
-              key: _two,
+              key: _three,
               title: 'FlexiTrack Profile',
               description:
-                  'Monitor your tracking streaks, view sync status, and manage your account details.',
+                  'Monitor your daily log streaks, customize avatars, modify display usernames, and register a sync account.',
               child: _buildNavItem(Icons.person, 'Profile', 1, colors),
             ),
             const SizedBox(width: 48), // Space for FAB
             Showcase(
-              key: _three,
-              title: 'AI Insights',
-              description: 'Generate deep-dive AI analysis and correlations for your tracked data.',
+              key: _four,
+              title: 'AI Insights & Trends',
+              description: 'Select logged parameters to render multi-variable correlation charts and trigger AI-generated deep reports.',
               child: _buildNavItem(Icons.analytics, 'Analysis', 2, colors),
             ),
-            _buildNavItem(Icons.settings, 'Settings', 3, colors),
+            Showcase(
+              key: _five,
+              title: 'Settings & Billing',
+              description: 'Configure reminders, toggle preferences, wipe data local-storage, and manage Pro subscriptions.',
+              child: _buildNavItem(Icons.settings, 'Settings', 3, colors),
+            ),
           ],
         ),
       ),

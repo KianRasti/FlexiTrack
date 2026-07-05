@@ -16,7 +16,14 @@ import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(key: key);
+  final GlobalKey? summaryCardKey;
+  final VoidCallback? onStartShowcase;
+
+  const HomeScreen({
+    Key? key,
+    this.summaryCardKey,
+    this.onStartShowcase,
+  }) : super(key: key);
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -142,14 +149,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                    IconButton(
-                      icon: Icon(_isSearching ? Icons.close : Icons.search),
-                      onPressed: () {
-                        setState(() {
-                          _isSearching = !_isSearching;
-                          if (!_isSearching) _searchQuery = '';
-                        });
-                      },
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.onStartShowcase != null)
+                          IconButton(
+                            icon: const Icon(Icons.help_outline),
+                            tooltip: 'App Tour Guide',
+                            onPressed: widget.onStartShowcase,
+                          ),
+                        IconButton(
+                          icon: Icon(_isSearching ? Icons.close : Icons.search),
+                          onPressed: () {
+                            setState(() {
+                              _isSearching = !_isSearching;
+                              if (!_isSearching) _searchQuery = '';
+                            });
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -181,115 +199,121 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               children: [
                 // Summary Card
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [colors.primary, colors.primary],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.primary.withValues(alpha: 0.3),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
+                Showcase(
+                  key: widget.summaryCardKey ?? GlobalKey(),
+                  title: 'Weekly Logging Summary',
+                  description:
+                      'Visualize your weekly tracking activities. Monitor your entries count, review completion patterns, and check your habit trend percentage vs the previous period.',
+                  child: Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [colors.primary, colors.primary],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Weekly Summary',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.primary.withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Weekly Summary',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$totalEntries Entries',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '$totalEntries Entries',
-                                style: const TextStyle(
+                              child: const Icon(
+                                  Icons.insights,
                                   color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
                           ),
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.insights,
-                              color: Colors.white,
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 64,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: entriesPerDay.map((count) {
+                                final heightPercent = maxEntries > 0
+                                    ? (count / maxEntries).clamp(0.1, 1.0)
+                                    : 0.1;
+                                return AnimatedContainer(
+                                  duration: const Duration(milliseconds: 500),
+                                  width: 8,
+                                  height: 64 * heightPercent,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 
+                                      count == 0
+                                          ? 0.3
+                                          : 0.8 + (count / maxEntries) * 0.2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                );
+                              }).toList(),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: 64,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: entriesPerDay.map((count) {
-                            final heightPercent = maxEntries > 0
-                                ? (count / maxEntries).clamp(0.1, 1.0)
-                                : 0.1;
-                            return AnimatedContainer(
-                              duration: const Duration(milliseconds: 500),
-                              width: 8,
-                              height: 64 * heightPercent,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 
-                                  count == 0
-                                      ? 0.3
-                                      : 0.8 + (count / maxEntries) * 0.2,
-                                ),
-                                borderRadius: BorderRadius.circular(4),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Icon(
+                                trend > 0
+                                    ? Icons.trending_up
+                                    : trend < 0
+                                    ? Icons.trending_down
+                                    : Icons.trending_flat,
+                                color: Colors.white70,
+                                size: 16,
                               ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Icon(
-                            trend > 0
-                                ? Icons.trending_up
-                                : trend < 0
-                                ? Icons.trending_down
-                                : Icons.trending_flat,
-                            color: Colors.white70,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${trend > 0 ? "+" : ""}$trend% vs previous period',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${trend > 0 ? "+" : ""}$trend% vs previous period',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
 
                 const SizedBox(height: 24),
                 const Text(
