@@ -71,6 +71,22 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
     }
   } catch (e) {
     debugPrint("Error showing paywall: $e");
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Store Connection Failed'),
+        content: Text(
+          'We were unable to open the premium subscription page. Please check your internet connection or Google Play configuration.\n\nDetails: ${e.toString()}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

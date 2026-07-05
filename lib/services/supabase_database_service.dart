@@ -392,11 +392,13 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   // ── METADATA (local-only) ────────────────────────────────────────────────────
   @override
-  Future<String?> getMetadata(String key) async => null;
+  Future<String?> getMetadata(String key) async {
+    return await LocalDatabaseService.instance.getMetadata(key);
+  }
 
   @override
   Future<void> setMetadata(String key, String value) async {
-    developer.log('setMetadata: no-op on cloud', name: 'Supabase');
+    await LocalDatabaseService.instance.setMetadata(key, value);
   }
 
   // ── SYNC HELPERS ─────────────────────────────────────────────────────────────
