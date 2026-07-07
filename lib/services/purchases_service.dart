@@ -160,61 +160,8 @@ Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) asyn
     return;
   }
 
-  // Present a uniform pre-paywall upgrade dialog
-  if (!context.mounted) return;
-  final colors = Theme.of(context).extension<AppThemeColors>()!;
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-
-  final String action = await showDialog<String>(
-    context: context,
-    builder: (ctx) {
-      return AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.workspace_premium, color: colors.primary),
-            const SizedBox(width: 8),
-            const Text('FlexiTrack Pro', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Upgrade to Pro for unlimited trackers, ad-free AI analysis, custom notification pings, and custom avatars.\n\nCloud backup is free for all signed-in users.',
-              style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cancel'),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, 'pro'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            ),
-            child: const Text('Get Pro', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      );
-    },
-  ) ?? 'cancel';
-
-  if (action == 'pro') {
-    if (!context.mounted) return;
-    await _ensureAuthAndPresentPaywall(context, onSuccess);
-  }
+  // Directly trigger the over-the-air RevenueCat paywall UI
+  await _ensureAuthAndPresentPaywall(context, onSuccess);
 }
 
 Future<void> showPremiumUpgradeDialog({
