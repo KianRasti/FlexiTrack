@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
@@ -8,6 +9,7 @@ import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
 import '../utils/theme.dart';
 import '../env/env.dart';
+import 'sync_engine.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -62,6 +64,9 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
         Provider.of<AppState>(context, listen: false).toggleProStatus(true);
       }
       
+      // Sync status to Supabase backend & migrate offline trackers
+      _syncPurchaseToSupabase(context);
+
       // Run the feature they originally tapped
       onSuccess();
       
@@ -86,6 +91,31 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
         ],
       ),
     );
+  }
+}
+
+Future<void> _syncPurchaseToSupabase(BuildContext context) async {
+  try {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user != null && !user.isAnonymous) {
+      developer.log("PURCHASE: Syncing Pro upgrade to Supabase profile", name: "PurchasesService");
+      
+      // 1. Update public.profiles table
+      await client.from('profiles').update({'is_pro': true}).eq('id', user.id);
+      
+      // 2. Trigger data migration (local offline trackers -> cloud)
+      final syncEngine = SyncEngine();
+      await syncEngine.executeUpgrade(user.id);
+      
+      // 3. Re-fetch user profile to sync AppState
+      if (context.mounted) {
+        await Provider.of<AppState>(context, listen: false).fetchUserProfile(user.id);
+      }
+      developer.log("PURCHASE: Sync to Supabase complete", name: "PurchasesService");
+    }
+  } catch (e) {
+    debugPrint("Error syncing purchase to Supabase: $e");
   }
 }
 
