@@ -50,14 +50,13 @@ class PurchasesService {
 
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
   try {
-    // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
     final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro");
 
-    // Check if the user successfully completed a test purchase in the sandbox or is already Pro
-    if (paywallResult == PaywallResult.purchased || 
-        paywallResult == PaywallResult.restored ||
-        paywallResult == PaywallResult.notPresented) {
-      
+    // Fetch actual active entitlements from RevenueCat to prevent false-positives
+    final customerInfo = await Purchases.getCustomerInfo();
+    final isUserPro = customerInfo.entitlements.all["pro"]?.isActive == true;
+
+    if (isUserPro) {
       // Update your local state immediately
       if (context.mounted) {
         Provider.of<AppState>(context, listen: false).toggleProStatus(true);
@@ -67,7 +66,7 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
       onSuccess();
       
     } else {
-      debugPrint("User closed the paywall without subscribing.");
+      debugPrint("Paywall dismissed or closed without an active subscription. Result: $paywallResult");
     }
   } catch (e) {
     debugPrint("Error showing paywall: $e");
