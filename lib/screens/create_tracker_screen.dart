@@ -214,6 +214,121 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     }
   }
 
+  void _showExamplesBottomSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+
+    final examples = [
+      {
+        'category': 'Physical Health & Fitness',
+        'icon': Icons.fitness_center,
+        'prompt': "Track my workouts. Log the exercise name, weight in kg, sets, reps, and a difficulty rating from 1 to 5.",
+      },
+      {
+        'category': 'Mental Well-being',
+        'icon': Icons.psychology,
+        'prompt': "Track my daily mood and sleep. Log sleep duration in hours, mood rating (Great, Good, Okay, Bad), and whether I meditated.",
+      },
+      {
+        'category': 'Daily Habits',
+        'icon': Icons.water_drop,
+        'prompt': "I want to track my daily water intake. Record the amount in milliliters, beverage type (Water, Coffee, Tea), and daily target met (Yes/No).",
+      },
+      {
+        'category': 'Personal Finance',
+        'icon': Icons.attach_money,
+        'prompt': "Create an expense tracker. Record the amount, category (Food, Bills, Transport, Fun), and payment method.",
+      },
+      {
+        'category': 'Learning & Development',
+        'icon': Icons.menu_book,
+        'prompt': "Track my study sessions. Log the subject name, study duration in minutes, key topics covered, and productivity rating (1-10).",
+      },
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) {
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? colors.surfaceContainerLowest : Colors.white,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(24),
+              topRight: Radius.circular(24),
+            ),
+          ),
+          padding: const EdgeInsets.only(top: 8, left: 16, right: 16, bottom: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Prompt Examples',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Select any example below to pre-fill the input box.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              ...examples.map((item) {
+                return Card(
+                  elevation: 0,
+                  color: isDark ? Colors.grey[900] : Colors.grey[50],
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                    ),
+                  ),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    leading: CircleAvatar(
+                      backgroundColor: colors.primary.withValues(alpha: 0.1),
+                      child: Icon(item['icon'] as IconData, color: colors.primary),
+                    ),
+                    title: Text(
+                      item['category'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4.0),
+                      child: Text(
+                        item['prompt'] as String,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.grey[400] : Colors.grey[700],
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                    onTap: () {
+                      _promptController.text = item['prompt'] as String;
+                      setState(() {});
+                      Navigator.pop(context);
+                    },
+                  ),
+                );
+              }).toList(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _showCreateCategoryBottomSheet() {
     showModalBottomSheet(
       context: context,
@@ -444,7 +559,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           TextButton.icon(
-                            onPressed: () {},
+                            onPressed: _showExamplesBottomSheet,
                             icon: const Icon(
                               Icons.auto_awesome,
                               size: 18,
