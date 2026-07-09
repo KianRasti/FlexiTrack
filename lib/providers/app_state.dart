@@ -222,6 +222,7 @@ class AppState extends ChangeNotifier {
             'id': user.id,
             'email': user.email,
             'full_name': user.userMetadata?['full_name'] ?? emailPrefix,
+            'display_name': user.userMetadata?['full_name'] ?? emailPrefix,
             'username': emailPrefix,
             'is_pro': false,
             'free_analyses_used': 0,
@@ -235,6 +236,40 @@ class AppState extends ChangeNotifier {
               .select()
               .eq('id', userId)
               .maybeSingle();
+        }
+      } else {
+        // Self-Repair Mechanism: If row exists in Supabase but is missing email or display_name
+        final user = Supabase.instance.client.auth.currentUser;
+        if (user != null && !user.isAnonymous) {
+          final dbEmail = finalResponse['email'];
+          final dbDisplayName = finalResponse['display_name'];
+          final dbFullName = finalResponse['full_name'];
+          
+          final Map<String, dynamic> updates = {};
+          if (dbEmail == null && user.email != null) {
+            updates['email'] = user.email;
+          }
+          if (dbDisplayName == null && (dbFullName != null || user.email != null)) {
+            updates['display_name'] = dbFullName ?? user.email!.split('@').first;
+          }
+          
+          if (updates.isNotEmpty) {
+            developer.log('AUTH: Self-repairing missing profile columns: $updates', name: 'AppState');
+            await Supabase.instance.client
+                .from('profiles')
+                .update(updates)
+                .eq('id', user.id);
+            
+            // Re-fetch the updated profile row
+            final refreshed = await Supabase.instance.client
+                .from('profiles')
+                .select()
+                .eq('id', user.id)
+                .maybeSingle();
+            if (refreshed != null) {
+              finalResponse = refreshed;
+            }
+          }
         }
       }
 
