@@ -17,6 +17,7 @@ import 'screens/analysis_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/update_password_screen.dart';
+import 'screens/tracker_view_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
@@ -98,6 +99,7 @@ class _MainLayoutState extends State<MainLayout> {
   final GlobalKey _four = GlobalKey(); // Analysis Nav Item
   final GlobalKey _five = GlobalKey(); // Settings Nav Item
   StreamSubscription<Uri>? _deepLinkSub;
+  StreamSubscription<String>? _notifSub;
   VoidCallback? _appStateListener;
 
   late final List<Widget> _screens;
@@ -163,6 +165,13 @@ class _MainLayoutState extends State<MainLayout> {
     ];
     AdService.instance.loadRewardedAd();
     _initDeepLinks();
+    
+    // Listen to notification taps when the app is in foreground/background
+    _notifSub = NotificationService().selectNotificationStream.stream.listen((trackerId) {
+      developer.log('Notification tapped stream event received. Redirecting to tracker: $trackerId', name: 'Notif');
+      _redirectToTracker(trackerId);
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<AppState>();
       TelemetryService().triggerDailyPulse(state);
@@ -182,10 +191,33 @@ class _MainLayoutState extends State<MainLayout> {
   @override
   void dispose() {
     _deepLinkSub?.cancel();
+    _notifSub?.cancel();
     // Remove the provider listener to avoid leaks
     final state = context.read<AppState>();
     if (_appStateListener != null) state.removeListener(_appStateListener!);
     super.dispose();
+  }
+
+  void _redirectToTracker(String trackerId) {
+    if (!mounted) return;
+    final appState = context.read<AppState>();
+    
+    // Search the user's trackers list for this specific trackerId
+    try {
+      final tracker = appState.trackers.firstWhere(
+        (t) => t.id == trackerId,
+      );
+      
+      developer.log('Redirecting user to TrackerViewScreen for tracker: ${tracker.name}', name: 'Notif');
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => TrackerViewScreen(tracker: tracker),
+        ),
+      );
+    } catch (e) {
+      developer.log('Could not redirect to tracker: tracker ID $trackerId not found or not loaded yet. Error: $e', name: 'Notif');
+    }
   }
 
   Future<void> _checkFirstLaunch() async {
@@ -193,6 +225,27 @@ class _MainLayoutState extends State<MainLayout> {
     final accepted = prefs.getBool('legal_accepted') ?? false;
     if (!accepted && mounted) {
       await _showTermsAcceptanceDialog();
+    }
+
+    // Check if the app was launched by tapping on a notification (Cold Start)
+    try {
+      final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
+      final NotificationAppLaunchDetails? launchDetails = await plugin.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp ?? false) {
+        final payload = launchDetails?.notificationResponse?.payload;
+        if (payload != null && payload.isNotEmpty) {
+          final data = jsonDecode(payload);
+          final trackerId = data['tracker_id'] as String?;
+          if (trackerId != null) {
+            developer.log('App launched from notification. Scheduling redirect for tracker: $trackerId', name: 'Notif');
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _redirectToTracker(trackerId);
+            });
+          }
+        }
+      }
+    } catch (e) {
+      developer.log('Error checking notification app launch: $e', name: 'Notif');
     }
 
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;

@@ -32,6 +32,36 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   Future<void> _handleAnalysisRequest(BuildContext context, VoidCallback onGranted) async {
     final appState = Provider.of<AppState>(context, listen: false);
+
+    // 1. Verify we have enough entries FIRST, before showing ads or paywalls
+    if (appState.recentEntries.length < 4) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.info_outline, color: Colors.orange),
+              SizedBox(width: 8),
+              Text('More Data Needed', style: TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: const Text(
+            'To generate a meaningful AI analysis, you need to log at least 4 entries across all trackers first.\n\nPlease log a few entries and try again!',
+            style: TextStyle(fontSize: 14, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (appState.isPro) {
       onGranted();
       return;

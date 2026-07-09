@@ -22,6 +22,29 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late AppState _appState;
+  String _proPrice = '\$7.99/mo';
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchProPrice();
+  }
+
+  Future<void> _fetchProPrice() async {
+    try {
+      final offerings = await Purchases.getOfferings();
+      if (offerings.current != null) {
+        final monthly = offerings.current!.monthly;
+        if (monthly != null) {
+          setState(() {
+            _proPrice = '${monthly.storeProduct.priceString}/mo';
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Error fetching RevenueCat pro price in Settings: $e");
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -143,7 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         elevation: 0,
                       ),
                       child: Text(
-                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - \$7.99/mo',
+                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - $_proPrice',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
