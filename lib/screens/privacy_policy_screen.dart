@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/database_service.dart';
 import '../utils/theme.dart';
 
@@ -8,7 +9,8 @@ class PrivacyPolicyScreen extends StatelessWidget {
   const PrivacyPolicyScreen({Key? key, this.isInitialSetup = true}) : super(key: key);
 
   Future<void> _accept(BuildContext context) async {
-    await DatabaseService.instance.setMetadata('legal_accepted', 'true');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('legal_accepted', true);
     if (context.mounted) {
       Navigator.of(context).pop();
     }

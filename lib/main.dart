@@ -189,14 +189,12 @@ class _MainLayoutState extends State<MainLayout> {
   }
 
   Future<void> _checkFirstLaunch() async {
-    final accepted = await DatabaseService.instance.getMetadata(
-      'legal_accepted',
-    );
-    if (accepted != 'true' && mounted) {
+    final prefs = await SharedPreferences.getInstance();
+    final accepted = prefs.getBool('legal_accepted') ?? false;
+    if (!accepted && mounted) {
       await _showTermsAcceptanceDialog();
     }
 
-    final prefs = await SharedPreferences.getInstance();
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
     if (isFirstLaunch && mounted) {
       ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
@@ -372,11 +370,12 @@ class _MainLayoutState extends State<MainLayout> {
                             ),
                             child: ElevatedButton(
                               onPressed: () async {
-                                await DatabaseService.instance.setMetadata('legal_accepted', 'true');
-                                if (context.mounted) {
-                                  Navigator.pop(context);
-                                }
-                              },
+                                 final prefs = await SharedPreferences.getInstance();
+                                 await prefs.setBool('legal_accepted', true);
+                                 if (context.mounted) {
+                                   Navigator.pop(context);
+                                 }
+                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: colors.primary,
                                 foregroundColor: Colors.white,
