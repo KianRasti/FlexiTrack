@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../utils/string_utils.dart';
+import '../widgets/sakura_background.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -313,8 +314,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appState = Provider.of<AppState>(context);
 
-    return Scaffold(
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Scaffold(
       appBar: AppBar(
         title: const Text(
           'Analysis',
@@ -862,6 +866,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             ),
         ],
       ),
-    );
+    ));
   }
 }

@@ -12,6 +12,7 @@ import '../services/purchases_service.dart';
 import '../services/monetization_service.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../widgets/sakura_background.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -59,7 +60,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).extension<AppThemeColors>()!;
 
-    return Scaffold(
+    return SakuraBackground(
+      isEnabled: _appState.activeTheme == 'blossom',
+      child: Scaffold(
       appBar: AppBar(
         title: const Text(
           'AI & App Settings',
@@ -236,7 +239,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? 'System Default'
                             : _appState.activeTheme == 'light'
                                 ? 'Light Mode'
-                                : 'Dark Mode',
+                                : _appState.activeTheme == 'dark'
+                                    ? 'Dark Mode'
+                                    : 'Blossom Pink',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.grey[400] : Colors.grey[500],
@@ -252,6 +257,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       DropdownMenuItem(value: 'system', child: Text('System')),
                       DropdownMenuItem(value: 'light', child: Text('Light')),
                       DropdownMenuItem(value: 'dark', child: Text('Dark')),
+                      DropdownMenuItem(value: 'blossom', child: Text('Blossom')),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -525,7 +531,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildActionItem({

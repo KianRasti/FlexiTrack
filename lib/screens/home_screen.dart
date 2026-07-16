@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:showcaseview/showcaseview.dart';
 import '../providers/app_state.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import '../widgets/sakura_background.dart';
 
 import '../services/telemetry_service.dart';
 import 'schema_editor_screen.dart';
@@ -91,109 +93,111 @@ class _HomeScreenState extends State<HomeScreen> {
         ? 100
         : (((recentHalf - olderHalf) / olderHalf) * 100).round();
 
-    return SafeArea(
-      child: Column(
-        children: [
-          // Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color:
-                  (isDark ? colors.background : colors.background)
-                      .withValues(alpha: 0.9),
-              border: Border(
-                bottom: BorderSide(
-                  color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color:
+                    (isDark ? colors.background : colors.background)
+                        .withValues(alpha: 0.9),
+                border: Border(
+                  bottom: BorderSide(
+                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                  ),
                 ),
               ),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                          backgroundImage: appState.userAvatar.startsWith('http')
-                              ? NetworkImage(appState.userAvatar) as ImageProvider
-                              : File(appState.userAvatar).existsSync()
-                                  ? FileImage(File(appState.userAvatar)) as ImageProvider
-                                  // THE FALLBACK: Default DiceBear
-                                  : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                            backgroundImage: appState.userAvatar.startsWith('http')
+                                ? NetworkImage(appState.userAvatar) as ImageProvider
+                                : File(appState.userAvatar).existsSync()
+                                    ? FileImage(File(appState.userAvatar)) as ImageProvider
+                                    // THE FALLBACK: Default DiceBear
+                                    : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
+                          ),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
+                                Text(
+                                  '@${appState.profile!.username}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isDark
+                                        ? colors.onSurfaceVariant
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                ),
                               Text(
-                                '@${appState.profile!.username}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: isDark
-                                      ? colors.onSurfaceVariant
-                                      : colors.onSurfaceVariant,
+                                appState.getDisplayName(),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                            Text(
-                              appState.getDisplayName(),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.onStartShowcase != null)
-                          IconButton(
-                            icon: const Icon(Icons.help_outline),
-                            tooltip: 'App Tour Guide',
-                            onPressed: widget.onStartShowcase,
+                            ],
                           ),
-                        IconButton(
-                          icon: Icon(_isSearching ? Icons.close : Icons.search),
-                          onPressed: () {
-                            setState(() {
-                              _isSearching = !_isSearching;
-                              if (!_isSearching) _searchQuery = '';
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (_isSearching)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12.0),
-                    child: TextField(
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        hintText: 'Search trackers...',
-                        prefixIcon: const Icon(Icons.search),
-                        filled: true,
-                        fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                        ],
                       ),
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                    ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.onStartShowcase != null)
+                            IconButton(
+                              icon: const Icon(Icons.help_outline),
+                              tooltip: 'App Tour Guide',
+                              onPressed: widget.onStartShowcase,
+                            ),
+                          IconButton(
+                            icon: Icon(_isSearching ? Icons.close : Icons.search),
+                            onPressed: () {
+                              setState(() {
+                                _isSearching = !_isSearching;
+                                if (!_isSearching) _searchQuery = '';
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-              ],
+                  if (_isSearching)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12.0),
+                      child: TextField(
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          hintText: 'Search trackers...',
+                          prefixIcon: const Icon(Icons.search),
+                          filled: true,
+                          fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                        ),
+                        onChanged: (val) => setState(() => _searchQuery = val),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-
+  
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),

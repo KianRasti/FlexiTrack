@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:developer' as developer;
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'; // 1. Added Supabase Import
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
@@ -68,13 +70,23 @@ class FlexiTrackApp extends StatelessWidget {
     return Consumer<AppState>(
       builder: (context, appState, child) {
         ThemeMode themeMode = ThemeMode.system;
-        if (appState.activeTheme == 'light') themeMode = ThemeMode.light;
-        if (appState.activeTheme == 'dark') themeMode = ThemeMode.dark;
+        ThemeData themeData = AppTheme.lightTheme;
+
+        if (appState.activeTheme == 'light') {
+          themeMode = ThemeMode.light;
+          themeData = AppTheme.lightTheme;
+        } else if (appState.activeTheme == 'dark') {
+          themeMode = ThemeMode.dark;
+          themeData = AppTheme.darkTheme;
+        } else if (appState.activeTheme == 'blossom') {
+          themeMode = ThemeMode.light;
+          themeData = AppTheme.blossomTheme;
+        }
 
         return MaterialApp(
           title: 'FlexiTrack',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
+          theme: themeData,
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
           home: ShowCaseWidget(builder: (context) => const MainLayout()),

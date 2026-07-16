@@ -18,6 +18,7 @@ import '../utils/avatar_assets.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../widgets/sakura_background.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -266,7 +267,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final int streak = _calculateStreak(appState);
     final int trackerCount = appState.trackers.length;
 
-    return Scaffold(
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Scaffold(
       appBar: AppBar(
         title: const Text(
           'Profile',
@@ -1046,6 +1049,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }
