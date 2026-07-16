@@ -438,8 +438,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildCategoryChip(String id, String label, bool isActive, {IconData? icon, Color? color}) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
