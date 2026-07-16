@@ -317,28 +317,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final appState = Provider.of<AppState>(context);
 
     // Sync displayed analysis with the latest generated analysis in AppState
-    // Derive the displayed analysis dynamically based on the selected time range
-    final String targetRangeText = _timeRangeLabels[_timeRange]!;
-    TrackerAnalysis? matchedAnalysis;
-    
-    for (final analysis in appState.overallAnalyses) {
+    if (appState.overallAnalyses.isNotEmpty) {
+      final latest = appState.overallAnalyses.first;
       try {
-        final Map<String, dynamic> data = jsonDecode(analysis.analysisData);
-        if (data['time_range'] == targetRangeText) {
-          matchedAnalysis = analysis;
-          break;
-        }
-      } catch (_) {}
-    }
-
-    if (matchedAnalysis != null) {
-      try {
-        _analysis = jsonDecode(matchedAnalysis.analysisData);
-        _analysisDate = matchedAnalysis.createdAt;
+        _analysis = jsonDecode(latest.analysisData);
+        _analysisDate = latest.createdAt;
       } catch (e) {
-        debugPrint("Error decoding matched analysis in build: $e");
-        _analysis = null;
-        _analysisDate = null;
+        debugPrint("Error decoding latest analysis in build: $e");
       }
     } else {
       _analysis = null;
