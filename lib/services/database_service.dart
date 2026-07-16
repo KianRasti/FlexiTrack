@@ -95,22 +95,25 @@ class DatabaseService implements BaseDatabaseService {
 
   @override
   Future<void> saveAnalysis(TrackerAnalysis analysis) =>
-      _activeService.saveAnalysis(analysis);
+      LocalDatabaseService.instance.saveAnalysis(analysis);
 
   @override
   Future<List<TrackerAnalysis>> getAnalysesForTracker(String trackerId) =>
-      _activeService.getAnalysesForTracker(trackerId);
+      LocalDatabaseService.instance.getAnalysesForTracker(trackerId);
 
   @override
   Future<void> saveOverallAnalysis(TrackerAnalysis analysis) =>
-      _activeService.saveOverallAnalysis(analysis);
+      LocalDatabaseService.instance.saveOverallAnalysis(analysis);
 
   @override
   Future<List<TrackerAnalysis>> getOverallAnalyses() =>
-      _activeService.getOverallAnalyses();
+      LocalDatabaseService.instance.getOverallAnalyses();
 
   @override
-  Future<void> clearAllData() => _activeService.clearAllData();
+  Future<void> clearAllData() async {
+    await LocalDatabaseService.instance.clearAllData();
+    await _activeService.clearAllData();
+  }
 
   @override
   Future<String?> getMetadata(String key) => _activeService.getMetadata(key);
