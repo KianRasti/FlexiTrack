@@ -260,11 +260,234 @@ class _MainLayoutState extends State<MainLayout> {
       developer.log('Error checking notification app launch: $e', name: 'Notif');
     }
 
+    final hasChosenTheme = prefs.getBool('has_chosen_initial_theme') ?? false;
+    if (!hasChosenTheme && mounted) {
+      await _showThemeSelectionDialog();
+      await prefs.setBool('has_chosen_initial_theme', true);
+    }
+
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
     if (isFirstLaunch && mounted) {
       ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
       await prefs.setBool('is_first_launch', false);
     }
+  }
+
+  Future<void> _showThemeSelectionDialog() async {
+    final appState = Provider.of<AppState>(context, listen: false);
+    String selectedTheme = appState.activeTheme;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final colors = Theme.of(context).extension<AppThemeColors>()!;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+
+            Widget buildThemeOption({
+              required String themeValue,
+              required String title,
+              required String description,
+              required IconData icon,
+              required Color accentColor,
+            }) {
+              final isSelected = selectedTheme == themeValue;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    if (isSelected)
+                      BoxShadow(
+                        color: accentColor.withValues(alpha: 0.15),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                  ],
+                ),
+                child: Material(
+                  color: isSelected
+                      ? accentColor.withValues(alpha: 0.08)
+                      : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isSelected ? accentColor : (isDark ? Colors.grey[800]! : Colors.grey[200]!),
+                      width: isSelected ? 2.0 : 1.0,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      setDialogState(() {
+                        selectedTheme = themeValue;
+                      });
+                      // Update the theme instantly in the background for live preview
+                      appState.setTheme(themeValue);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? accentColor.withValues(alpha: 0.15)
+                                  : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              icon,
+                              color: isSelected ? accentColor : (isDark ? Colors.grey[400] : Colors.grey[600]),
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected ? accentColor : null,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  description,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isSelected)
+                            Icon(
+                              Icons.check_circle,
+                              color: accentColor,
+                              size: 20,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return PopScope(
+              canPop: false,
+              child: Dialog(
+                backgroundColor: colors.surfaceContainerLowest,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Choose Your Theme',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: -0.5,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Select a visual style. You can change this later in Settings at any time.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 20),
+                        buildThemeOption(
+                          themeValue: 'system',
+                          title: 'System Default',
+                          description: 'Follow your device\'s light/dark settings',
+                          icon: Icons.phone_android,
+                          accentColor: colors.primary,
+                        ),
+                        buildThemeOption(
+                          themeValue: 'light',
+                          title: 'Light Theme',
+                          description: 'Clean, bright, and classic design',
+                          icon: Icons.light_mode,
+                          accentColor: const Color(0xFF2563EB),
+                        ),
+                        buildThemeOption(
+                          themeValue: 'dark',
+                          title: 'Dark Theme',
+                          description: 'Comfortable on eyes in dark rooms',
+                          icon: Icons.dark_mode,
+                          accentColor: const Color(0xFF6366F1),
+                        ),
+                        buildThemeOption(
+                          themeValue: 'blossom',
+                          title: 'Blossom Pink Theme 🌸',
+                          description: 'Stunning, custom cherry blossom theme',
+                          icon: Icons.spa,
+                          accentColor: const Color(0xFFFF85A7),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: colors.primary.withValues(alpha: 0.3),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            child: const Text(
+                              'Save & Continue',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _showTermsAcceptanceDialog() async {
