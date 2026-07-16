@@ -316,6 +316,20 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final appState = Provider.of<AppState>(context);
 
+    // Sync displayed analysis with the latest generated analysis in AppState
+    if (appState.overallAnalyses.isNotEmpty) {
+      final latest = appState.overallAnalyses.first;
+      try {
+        _analysis = jsonDecode(latest.analysisData);
+        _analysisDate = latest.createdAt;
+      } catch (e) {
+        debugPrint("Error decoding latest analysis in build: $e");
+      }
+    } else {
+      _analysis = null;
+      _analysisDate = null;
+    }
+
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
       child: Scaffold(
