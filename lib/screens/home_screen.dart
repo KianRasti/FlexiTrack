@@ -806,7 +806,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                   ),
                 ],
               ),
-            ])),
+            ),
           ),
         ),
       ),
