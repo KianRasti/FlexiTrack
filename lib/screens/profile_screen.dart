@@ -270,7 +270,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
       child: Scaffold(
-      appBar: AppBar(
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'Profile',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),

@@ -317,13 +317,28 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final appState = Provider.of<AppState>(context);
 
     // Sync displayed analysis with the latest generated analysis in AppState
-    if (appState.overallAnalyses.isNotEmpty) {
-      final latest = appState.overallAnalyses.first;
+    // Derive the displayed analysis dynamically based on the selected time range
+    final String targetRangeText = _timeRangeLabels[_timeRange]!;
+    TrackerAnalysis? matchedAnalysis;
+    
+    for (final analysis in appState.overallAnalyses) {
       try {
-        _analysis = jsonDecode(latest.analysisData);
-        _analysisDate = latest.createdAt;
+        final Map<String, dynamic> data = jsonDecode(analysis.analysisData);
+        if (data['time_range'] == targetRangeText) {
+          matchedAnalysis = analysis;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (matchedAnalysis != null) {
+      try {
+        _analysis = jsonDecode(matchedAnalysis.analysisData);
+        _analysisDate = matchedAnalysis.createdAt;
       } catch (e) {
-        debugPrint("Error decoding latest analysis in build: $e");
+        debugPrint("Error decoding matched analysis in build: $e");
+        _analysis = null;
+        _analysisDate = null;
       }
     } else {
       _analysis = null;
@@ -333,7 +348,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
       child: Scaffold(
-      appBar: AppBar(
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'Analysis',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),

@@ -20,6 +20,7 @@ import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/update_password_screen.dart';
 import 'screens/tracker_view_screen.dart';
+import 'widgets/sakura_background.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
@@ -474,10 +475,13 @@ class _MainLayoutState extends State<MainLayout> {
 
   @override
   Widget build(BuildContext context) {
-    // If not manually checked or explicitly true, let it stay null/false
     final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final appState = Provider.of<AppState>(context);
     
-    return Scaffold(
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Scaffold(
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
       extendBody: true, // required for floating nav bar overlap
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
@@ -566,7 +570,7 @@ class _MainLayoutState extends State<MainLayout> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildNavItem(IconData icon, String label, int index, AppThemeColors colors) {

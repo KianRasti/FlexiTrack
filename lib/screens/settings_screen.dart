@@ -63,7 +63,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return SakuraBackground(
       isEnabled: _appState.activeTheme == 'blossom',
       child: Scaffold(
-      appBar: AppBar(
+        backgroundColor: _appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'AI & App Settings',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
