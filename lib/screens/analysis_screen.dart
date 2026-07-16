@@ -294,15 +294,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               selectedColor: colors.primary,
               labelStyle: TextStyle(
                 color: isSelected
-                    ? Colors.white
-                    : (Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white70
-                          : Colors.black87),
+                    ? colors.onPrimary
+                    : colors.onSurfaceVariant,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
-              backgroundColor: Theme.of(context).brightness == Brightness.dark
-                  ? Colors.grey[800]
-                  : Colors.grey[200],
+              backgroundColor: colors.surfaceContainerLow,
+              shape: const StadiumBorder(side: BorderSide(color: Colors.transparent)),
             ),
           );
         }).toList(),
