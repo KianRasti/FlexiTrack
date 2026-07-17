@@ -1,7 +1,7 @@
 name: flutter_app
 description: "FlexiTrack — AI-powered personal data tracker. Build custom trackers, log entries, and get AI-generated insights for any habit, metric, or goal."
 publish_to: 'none'
-version: 1.0.0+6
+version: 1.0.0+20
 
 environment:
   sdk: ^3.11.0
@@ -42,6 +42,7 @@ dependencies:
   purchases_flutter: ^10.2.3
   purchases_ui_flutter: ^10.2.3
   app_links: ^6.4.0
+  confetti: ^0.8.0
 
 dev_dependencies:
   flutter_test:

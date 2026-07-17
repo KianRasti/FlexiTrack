@@ -12,6 +12,7 @@ import '../services/purchases_service.dart';
 import '../services/monetization_service.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../widgets/sakura_background.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -22,6 +23,29 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late AppState _appState;
+  String _proPrice = '\$7.99/mo';
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchProPrice();
+  }
+
+  Future<void> _fetchProPrice() async {
+    try {
+      final offerings = await Purchases.getOfferings();
+      if (offerings.current != null) {
+        final monthly = offerings.current!.monthly;
+        if (monthly != null) {
+          setState(() {
+            _proPrice = '${monthly.storeProduct.priceString}/mo';
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Error fetching RevenueCat pro price in Settings: $e");
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -36,8 +60,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).extension<AppThemeColors>()!;
 
-    return Scaffold(
-      appBar: AppBar(
+    return SakuraBackground(
+      isEnabled: _appState.activeTheme == 'blossom',
+      child: Scaffold(
+        backgroundColor: _appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'AI & App Settings',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
@@ -143,7 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         elevation: 0,
                       ),
                       child: Text(
-                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - \$7.99/mo',
+                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - $_proPrice',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -213,7 +240,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? 'System Default'
                             : _appState.activeTheme == 'light'
                                 ? 'Light Mode'
-                                : 'Dark Mode',
+                                : _appState.activeTheme == 'dark'
+                                    ? 'Dark Mode'
+                                    : 'Blossom Pink',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.grey[400] : Colors.grey[500],
@@ -229,6 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       DropdownMenuItem(value: 'system', child: Text('System')),
                       DropdownMenuItem(value: 'light', child: Text('Light')),
                       DropdownMenuItem(value: 'dark', child: Text('Dark')),
+                      DropdownMenuItem(value: 'blossom', child: Text('Blossom')),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -502,7 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildActionItem({

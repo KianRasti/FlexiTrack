@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
@@ -24,11 +25,40 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     return await openDatabase(
       path,
-      version: 12,
+      version: 13,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
+      onOpen: _onOpen,
     );
+  }
+
+  Future _onOpen(Database db) async {
+    // Dynamic self-healing: Ensure new columns exist in trackers table
+    try {
+      final List<Map<String, dynamic>> columns =
+          await db.rawQuery('PRAGMA table_info(trackers)');
+      final columnNames = columns.map((c) => c['name'] as String).toList();
+
+      if (!columnNames.contains('is_core')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN is_core INTEGER DEFAULT 0');
+        developer.log('Self-healed column is_core in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('frequency_type')) {
+        await db.execute("ALTER TABLE trackers ADD COLUMN frequency_type TEXT DEFAULT 'daily'");
+        developer.log('Self-healed column frequency_type in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('target_logs_per_period')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN target_logs_per_period INTEGER DEFAULT 1');
+        developer.log('Self-healed column target_logs_per_period in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('last_logged_at')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN last_logged_at TEXT');
+        developer.log('Self-healed column last_logged_at in trackers table', name: 'Database');
+      }
+    } catch (e) {
+      developer.log('Error verifying/migrating trackers table columns in onOpen: $e', name: 'Database');
+    }
   }
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -111,6 +141,13 @@ class LocalDatabaseService implements BaseDatabaseService {
     if (oldVersion < 12) {
       await db.execute("UPDATE categories SET is_deleted = 1 WHERE LOWER(name) IN ('health', 'fitness', 'mindfulness')");
     }
+    if (oldVersion < 13) {
+      // Gamification columns — safe defaults for existing users
+      await db.execute('ALTER TABLE trackers ADD COLUMN is_core INTEGER DEFAULT 0');
+      await db.execute("ALTER TABLE trackers ADD COLUMN frequency_type TEXT DEFAULT 'daily'");
+      await db.execute('ALTER TABLE trackers ADD COLUMN target_logs_per_period INTEGER DEFAULT 1');
+      await db.execute('ALTER TABLE trackers ADD COLUMN last_logged_at TEXT');
+    }
   }
 
   Future _onConfigure(Database db) async {
@@ -147,7 +184,11 @@ class LocalDatabaseService implements BaseDatabaseService {
         routines_generated INTEGER DEFAULT 0,
         free_routines_generated INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        is_deleted BOOLEAN DEFAULT 0
+        is_deleted BOOLEAN DEFAULT 0,
+        is_core INTEGER DEFAULT 0,
+        frequency_type TEXT DEFAULT 'daily',
+        target_logs_per_period INTEGER DEFAULT 1,
+        last_logged_at TEXT
       )
     ''');
 

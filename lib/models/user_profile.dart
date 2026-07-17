@@ -15,6 +15,13 @@ class UserProfile {
   final DateTime? nextPaymentDueDate;
   final DateTime? proEndDate;
 
+  // ── Gamification ──────────────────────────────────────────────
+  /// User’s current coin balance earned through Core / Flex logging rewards.
+  final int coins;
+
+  /// ID of the cosmetic icon the user has equipped (for future shop use).
+  final String equippedIconId;
+
   UserProfile({
     required this.id,
     this.email,
@@ -31,6 +38,8 @@ class UserProfile {
     this.proStartedDate,
     this.nextPaymentDueDate,
     this.proEndDate,
+    this.coins = 0,
+    this.equippedIconId = 'default_user_icon',
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -60,6 +69,8 @@ class UserProfile {
       proEndDate: json['pro_end_date'] != null 
           ? DateTime.parse(json['pro_end_date']) 
           : null,
+      coins: (json['coins'] as int?) ?? 0,
+      equippedIconId: (json['equipped_icon_id'] as String?) ?? 'default_user_icon',
     );
   }
 
@@ -80,6 +91,8 @@ class UserProfile {
       'pro_started_date': proStartedDate?.toIso8601String(),
       'next_payment_due_date': nextPaymentDueDate?.toIso8601String(),
       'pro_end_date': proEndDate?.toIso8601String(),
+      'coins': coins,
+      'equipped_icon_id': equippedIconId,
     };
   }
 

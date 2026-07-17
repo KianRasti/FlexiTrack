@@ -57,7 +57,7 @@ class AuthService {
   Future<AuthResponse> signInWithGoogle() async {
     try {
       /// Web Client ID registered with Google Cloud.
-      const webClientId = '733565067247-c9qncuq18ehad809177ju148j6evl60j.apps.googleusercontent.com';
+      const webClientId = '224469637369-ugk42odd3cok38opi0sc10g99kri6950.apps.googleusercontent.com';
 
       /// iOS Client ID (Placeholder for now)
       const iosClientId = 'my-ios-client-id';

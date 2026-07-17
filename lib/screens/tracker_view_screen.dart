@@ -184,6 +184,134 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         _selectedChartFields = [plottableFields.first.id];
       }
     });
+
+    await _checkNotificationOnboarding();
+  }
+
+  Future<void> _checkNotificationOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    final hasSeen = prefs.getBool('has_seen_tracker_notification_onboarding') ?? false;
+    if (!hasSeen && mounted) {
+      await prefs.setBool('has_seen_tracker_notification_onboarding', true);
+      if (mounted) {
+        _showNotificationInfoDialog();
+      }
+    }
+  }
+
+  void _showNotificationInfoDialog() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: colors.surfaceContainerLowest,
+          title: Row(
+            children: [
+              Icon(Icons.notifications_active, color: colors.primary, size: 28),
+              const SizedBox(width: 10),
+              const Text(
+                'Logging Reminders',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Configure notifications to stay consistent and log entries right on time!',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.grey[300] : Colors.grey[700],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _buildOnboardingStep(
+                context,
+                Icons.alarm,
+                'Smart Schedule Reminders',
+                'Set daily hours or specific weekdays (like Sleep at 10 PM) for each tracker.',
+              ),
+              const SizedBox(height: 12),
+              _buildOnboardingStep(
+                context,
+                Icons.chat_bubble_outline,
+                'Custom Text Prompts',
+                'Write custom messages (e.g., "Time to log water!") to display in push alerts.',
+              ),
+              const SizedBox(height: 12),
+              _buildOnboardingStep(
+                context,
+                Icons.settings_suggest,
+                'Simple Management',
+                'Change hours on any tracker screen, or delete all schedules under the settings tab.',
+              ),
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              ),
+              child: const Text(
+                'Got It!',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildOnboardingStep(BuildContext context, IconData icon, String title, String description) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: colors.primary.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: colors.primary, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   String _formatEntryDate(DateTime date) {

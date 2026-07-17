@@ -195,6 +195,21 @@ class Tracker {
   final int freeRoutinesGenerated;
   final DateTime createdAt;
 
+  // ── Gamification ──────────────────────────────────────────────
+  /// Whether this tracker is a Core (high-priority) tracker.
+  /// Core trackers feed into the daily/weekly progress rings.
+  final bool isCore;
+
+  /// 'daily' or 'weekly' — defines the scheduling period.
+  final String frequencyType;
+
+  /// Number of times the user intends to log per period.
+  /// e.g. 3 for "3x per week", 1 for "once per day".
+  final int targetLogsPerPeriod;
+
+  /// Timestamp of the most recent entry for this tracker (denormalised).
+  final DateTime? lastLoggedAt;
+
   Tracker({
     required this.id,
     required this.name,
@@ -211,6 +226,10 @@ class Tracker {
     this.routinesGenerated = 0,
     this.freeRoutinesGenerated = 0,
     required this.createdAt,
+    this.isCore = false,
+    this.frequencyType = 'daily',
+    this.targetLogsPerPeriod = 1,
+    this.lastLoggedAt,
   });
 
   /// Reads from local SQLite map
@@ -233,6 +252,12 @@ class Tracker {
       routinesGenerated: map['routines_generated'] ?? 0,
       freeRoutinesGenerated: map['free_routines_generated'] ?? 0,
       createdAt: DateTime.parse(map['created_at'] ?? DateTime.now().toIso8601String()),
+      isCore: map['is_core'] is bool ? map['is_core'] : (map['is_core'] == 1),
+      frequencyType: map['frequency_type'] ?? 'daily',
+      targetLogsPerPeriod: map['target_logs_per_period'] ?? 1,
+      lastLoggedAt: map['last_logged_at'] != null
+          ? DateTime.tryParse(map['last_logged_at'])
+          : null,
     );
   }
 
@@ -312,6 +337,10 @@ class Tracker {
       'routines_generated': routinesGenerated,
       'free_routines_generated': freeRoutinesGenerated,
       'created_at': createdAt.toIso8601String(),
+      'is_core': isCore ? 1 : 0,
+      'frequency_type': frequencyType,
+      'target_logs_per_period': targetLogsPerPeriod,
+      'last_logged_at': lastLoggedAt?.toIso8601String(),
     };
   }
 
@@ -333,6 +362,16 @@ class Tracker {
       },
       'free_routines_generated': freeRoutinesGenerated,
       'created_at': createdAt.toIso8601String(),
+      'is_core': isCore,
+      'frequency_type': frequencyType,
+      'target_logs_per_period': targetLogsPerPeriod,
+      'last_logged_at': lastLoggedAt?.toIso8601String(),
+      // Notification fields — now cloud-synced so focus alerts survive reinstalls
+      'notification_routine': notificationRoutine,
+      'notifications_enabled': notificationsEnabled,
+      'notification_type': notificationType,
+      'scheduled_time': scheduledTime,
+      'custom_msg_text': customMsgText,
     };
   }
 
@@ -352,6 +391,10 @@ class Tracker {
     int? routinesGenerated,
     int? freeRoutinesGenerated,
     DateTime? createdAt,
+    bool? isCore,
+    String? frequencyType,
+    int? targetLogsPerPeriod,
+    DateTime? lastLoggedAt,
   }) {
     return Tracker(
       id: id ?? this.id,
@@ -369,6 +412,10 @@ class Tracker {
       routinesGenerated: routinesGenerated ?? this.routinesGenerated,
       freeRoutinesGenerated: freeRoutinesGenerated ?? this.freeRoutinesGenerated,
       createdAt: createdAt ?? this.createdAt,
+      isCore: isCore ?? this.isCore,
+      frequencyType: frequencyType ?? this.frequencyType,
+      targetLogsPerPeriod: targetLogsPerPeriod ?? this.targetLogsPerPeriod,
+      lastLoggedAt: lastLoggedAt ?? this.lastLoggedAt,
     );
   }
 
@@ -391,12 +438,21 @@ class Tracker {
       description: description,
       fields: _parseSchemaSafely(rawSchema),
       notificationRoutine: map['notification_routine']?.toString(),
-      notificationsEnabled: false,
+      notificationsEnabled: map['notifications_enabled'] == true || map['notifications_enabled'] == 1,
+      notificationType: (map['notification_type'] as int?) ?? 0,
+      scheduledTime: map['scheduled_time']?.toString(),
+      customMsgText: map['custom_msg_text']?.toString(),
       categoryId: validCatId ? rawCatId : null,
       pinned: false,
       freeRoutinesGenerated: map['free_routines_generated'] ?? 0,
       createdAt: DateTime.parse(
           map['created_at'] ?? DateTime.now().toIso8601String()),
+      isCore: map['is_core'] == true || map['is_core'] == 1,
+      frequencyType: map['frequency_type'] ?? 'daily',
+      targetLogsPerPeriod: map['target_logs_per_period'] ?? 1,
+      lastLoggedAt: map['last_logged_at'] != null
+          ? DateTime.tryParse(map['last_logged_at'].toString())
+          : null,
     );
   }
 }

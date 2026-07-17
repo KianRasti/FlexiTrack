@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../utils/string_utils.dart';
+import '../widgets/sakura_background.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -32,6 +33,36 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   Future<void> _handleAnalysisRequest(BuildContext context, VoidCallback onGranted) async {
     final appState = Provider.of<AppState>(context, listen: false);
+
+    // 1. Verify we have enough entries FIRST, before showing ads or paywalls
+    if (appState.recentEntries.length < 4) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.info_outline, color: Colors.orange),
+              SizedBox(width: 8),
+              Text('More Data Needed', style: TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: const Text(
+            'To generate a meaningful AI analysis, you need to log at least 4 entries across all trackers first.\n\nPlease log a few entries and try again!',
+            style: TextStyle(fontSize: 14, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (appState.isPro) {
       onGranted();
       return;
@@ -263,15 +294,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               selectedColor: colors.primary,
               labelStyle: TextStyle(
                 color: isSelected
-                    ? Colors.white
-                    : (Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white70
-                          : Colors.black87),
+                    ? colors.onPrimary
+                    : colors.onSurfaceVariant,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
-              backgroundColor: Theme.of(context).brightness == Brightness.dark
-                  ? Colors.grey[800]
-                  : Colors.grey[200],
+              backgroundColor: colors.surfaceContainerLow,
+              shape: const StadiumBorder(side: BorderSide(color: Colors.transparent)),
             ),
           );
         }).toList(),
@@ -283,9 +311,27 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appState = Provider.of<AppState>(context);
 
-    return Scaffold(
-      appBar: AppBar(
+    // Sync displayed analysis with the latest generated analysis in AppState
+    if (appState.overallAnalyses.isNotEmpty) {
+      final latest = appState.overallAnalyses.first;
+      try {
+        _analysis = jsonDecode(latest.analysisData);
+        _analysisDate = latest.createdAt;
+      } catch (e) {
+        debugPrint("Error decoding latest analysis in build: $e");
+      }
+    } else {
+      _analysis = null;
+      _analysisDate = null;
+    }
+
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Scaffold(
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'Analysis',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
@@ -832,6 +878,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             ),
         ],
       ),
-    );
+    ));
   }
 }

@@ -1,10 +1,17 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:showcaseview/showcaseview.dart';
+import 'package:confetti/confetti.dart';
 import '../providers/app_state.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import '../widgets/sakura_background.dart';
+import '../widgets/gamified_progress_card.dart';
+import '../services/ai_service.dart';
 
 import '../services/telemetry_service.dart';
 import 'schema_editor_screen.dart';
@@ -16,7 +23,14 @@ import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(key: key);
+  final GlobalKey? summaryCardKey;
+  final VoidCallback? onStartShowcase;
+
+  const HomeScreen({
+    Key? key,
+    this.summaryCardKey,
+    this.onStartShowcase,
+  }) : super(key: key);
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -26,6 +40,95 @@ class _HomeScreenState extends State<HomeScreen> {
   String _activeCategory = 'all';
   String _searchQuery = '';
   bool _isSearching = false;
+  late ConfettiController _confettiController;
+  final List<OverlayEntry> _overlayEntries = [];
+
+  void _showCoinBurst(int earned) {
+    HapticFeedback.heavyImpact();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _confettiController = ConfettiController(duration: const Duration(seconds: 3));
+  }
+
+  @override
+  void dispose() {
+    _confettiController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final appState = Provider.of<AppState>(context);
+    
+    // Daily Jackpot Trigger
+    if (appState.jackpotEarned > 0) {
+      final earned = appState.jackpotEarned;
+      appState.clearJackpot();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showCoinBurst(earned);
+        _confettiController.play();
+      });
+    }
+
+    // Weekly Jackpot Trigger
+    if (appState.weeklyJackpotEarned > 0) {
+      final earned = appState.weeklyJackpotEarned;
+      appState.clearWeeklyJackpot();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showCoinBurst(earned);
+        _confettiController.play();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.stars_rounded, color: Colors.amber),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '🏆 Weekly Focus Target Complete! Jackpot: +$earned Coins!',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.indigo[800],
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      });
+    }
+
+    // Individual Focus Log Completion
+    if (appState.focusCompletedEarned > 0) {
+      final earned = appState.focusCompletedEarned;
+      appState.clearFocusCompletedEarned();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.greenAccent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Focus Log Completed! Reward: 🪙 $earned Coins',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.teal[800],
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +147,12 @@ class _HomeScreenState extends State<HomeScreen> {
           t.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           t.description.toLowerCase().contains(_searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
-    }).toList()..sort((a, b) => (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0));
+    }).toList()..sort((a, b) {
+      if (a.isCore != b.isCore) {
+        return (b.isCore ? 1 : 0).compareTo(a.isCore ? 1 : 0);
+      }
+      return (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0);
+    });
 
     final Map<String, List<Tracker>> groupedFiltered = {};
     for (var tracker in filteredTrackers) {
@@ -84,217 +192,253 @@ class _HomeScreenState extends State<HomeScreen> {
         ? 100
         : (((recentHalf - olderHalf) / olderHalf) * 100).round();
 
-    return SafeArea(
-      child: Column(
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Stack(
         children: [
-          // Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color:
-                  (isDark ? colors.background : colors.background)
-                      .withValues(alpha: 0.9),
-              border: Border(
-                bottom: BorderSide(
-                  color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                ),
-              ),
-            ),
+          SafeArea(
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                          backgroundImage: appState.userAvatar.startsWith('http')
-                              ? NetworkImage(appState.userAvatar) as ImageProvider
-                              : File(appState.userAvatar).existsSync()
-                                  ? FileImage(File(appState.userAvatar)) as ImageProvider
-                                  // THE FALLBACK: Default DiceBear
-                                  : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
-                              Text(
-                                '@${appState.profile!.username}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: isDark
-                                      ? colors.onSurfaceVariant
-                                      : colors.onSurfaceVariant,
-                                ),
-                              ),
-                            Text(
-                              appState.getDisplayName(),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: Icon(_isSearching ? Icons.close : Icons.search),
-                      onPressed: () {
-                        setState(() {
-                          _isSearching = !_isSearching;
-                          if (!_isSearching) _searchQuery = '';
-                        });
-                      },
-                    ),
-                  ],
+            // Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color:
+                    (isDark ? colors.background : colors.background)
+                        .withValues(alpha: 0.9),
+                border: Border(
+                  bottom: BorderSide(
+                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                  ),
                 ),
-                if (_isSearching)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12.0),
-                    child: TextField(
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        hintText: 'Search trackers...',
-                        prefixIcon: const Icon(Icons.search),
-                        filled: true,
-                        fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                      ),
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              children: [
-                // Summary Card
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [colors.primary, colors.primary],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.primary.withValues(alpha: 0.3),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                            backgroundImage: appState.userAvatar.startsWith('http')
+                                ? NetworkImage(appState.userAvatar) as ImageProvider
+                                : File(appState.userAvatar).existsSync()
+                                    ? FileImage(File(appState.userAvatar)) as ImageProvider
+                                    // THE FALLBACK: Default DiceBear
+                                    : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
+                          ),
+                          const SizedBox(width: 12),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Weekly Summary',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                              if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
+                                Text(
+                                  '@${appState.profile!.username}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isDark
+                                        ? colors.onSurfaceVariant
+                                        : colors.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
                               Text(
-                                '$totalEntries Entries',
+                                appState.getDisplayName(),
                                 style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
                           ),
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.insights,
-                              color: Colors.white,
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: 64,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: entriesPerDay.map((count) {
-                            final heightPercent = maxEntries > 0
-                                ? (count / maxEntries).clamp(0.1, 1.0)
-                                : 0.1;
-                            return AnimatedContainer(
-                              duration: const Duration(milliseconds: 500),
-                              width: 8,
-                              height: 64 * heightPercent,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 
-                                  count == 0
-                                      ? 0.3
-                                      : 0.8 + (count / maxEntries) * 0.2,
-                                ),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            trend > 0
-                                ? Icons.trending_up
-                                : trend < 0
-                                ? Icons.trending_down
-                                : Icons.trending_flat,
-                            color: Colors.white70,
-                            size: 16,
-                          ),
+                          // ── Coin Counter ─────────────────────────────────
+                          _CoinCounterWidget(coins: appState.userCoins),
                           const SizedBox(width: 4),
-                          Text(
-                            '${trend > 0 ? "+" : ""}$trend% vs previous period',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
+                          if (widget.onStartShowcase != null)
+                            IconButton(
+                              icon: const Icon(Icons.help_outline),
+                              tooltip: 'App Tour Guide',
+                              onPressed: widget.onStartShowcase,
                             ),
+                          IconButton(
+                            icon: Icon(_isSearching ? Icons.close : Icons.search),
+                            onPressed: () {
+                              setState(() {
+                                _isSearching = !_isSearching;
+                                if (!_isSearching) _searchQuery = '';
+                              });
+                            },
                           ),
                         ],
                       ),
                     ],
                   ),
+                  if (_isSearching)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12.0),
+                      child: TextField(
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          hintText: 'Search trackers...',
+                          prefixIcon: const Icon(Icons.search),
+                          filled: true,
+                          fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                        ),
+                        onChanged: (val) => setState(() => _searchQuery = val),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+  
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              children: [
+                // Summary Card
+                Showcase(
+                  key: widget.summaryCardKey ?? GlobalKey(),
+                  title: 'Weekly Logging Summary',
+                  description:
+                      'Visualize your weekly tracking activities. Monitor your entries count, review completion patterns, and check your habit trend percentage vs the previous period.',
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [colors.primary, colors.primary],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.primary.withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: SakuraCardBackground(
+                      isEnabled: appState.activeTheme == 'blossom',
+                      flowerColor: Colors.white,
+                      stamenColor: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Weekly Summary',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '$totalEntries Entries',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.insights,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 64,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: entriesPerDay.map((count) {
+                                final heightPercent = maxEntries > 0
+                                    ? (count / maxEntries).clamp(0.1, 1.0)
+                                    : 0.1;
+                                return AnimatedContainer(
+                                  duration: const Duration(milliseconds: 500),
+                                  width: 8,
+                                  height: 64 * heightPercent,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 
+                                      count == 0
+                                          ? 0.3
+                                          : 0.8 + (count / maxEntries) * 0.2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Icon(
+                                trend > 0
+                                    ? Icons.trending_up
+                                    : trend < 0
+                                    ? Icons.trending_down
+                                    : Icons.trending_flat,
+                                color: Colors.white70,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${trend > 0 ? "+" : ""}$trend% vs previous period',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
+              ),
 
-                const SizedBox(height: 24),
-                const Text(
-                  'My Trackers',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                 const SizedBox(height: 24),
+
+                 // Gamified Progress Card
+                 const GamifiedProgressCard(),
+
+                 const Text(
+                   'My Trackers',
+                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
 
@@ -404,7 +548,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ],
 
-                const SizedBox(height: 80), // Padding for bottom nav
+                 const SizedBox(height: 80), // Padding for bottom nav
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+    Align(
+            alignment: Alignment.topCenter,
+            child: ConfettiWidget(
+              confettiController: _confettiController,
+              blastDirectionality: BlastDirectionality.explosive,
+              shouldLoop: false,
+              colors: const [
+                Colors.green,
+                Colors.blue,
+                Colors.pink,
+                Colors.orange,
+                Colors.purple,
+                Colors.amber,
               ],
             ),
           ),
@@ -604,14 +767,25 @@ class SwipeableTrackerCard extends StatelessWidget {
         },
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-            ),
+            border: tracker.isCore
+                ? Border.all(
+                    color: Colors.amber.shade400.withValues(alpha: 0.7),
+                    width: 1.8,
+                  )
+                : Border.all(
+                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                  ),
             boxShadow: [
+              if (tracker.isCore)
+                BoxShadow(
+                  color: Colors.amber.withValues(alpha: isDark ? 0.08 : 0.12),
+                  blurRadius: 10,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 3),
+                ),
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 4,
@@ -619,8 +793,13 @@ class SwipeableTrackerCard extends StatelessWidget {
               ),
             ],
           ),
-          child: Column(
-            children: [
+          child: SakuraCardBackground(
+            isEnabled: appState.activeTheme == 'blossom',
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+              children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -690,9 +869,49 @@ class SwipeableTrackerCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right,
-                    color: isDark ? Colors.grey[600] : Colors.grey[300],
+                  // ── Star Toggle (Core / Flex) ────────────────────────────
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      final isTurningFocus = !tracker.isCore;
+                      if (isTurningFocus) {
+                        _showFocusConfigSheet(context, tracker, appState);
+                      } else {
+                        appState.toggleCoreStatus(tracker);
+                        ScaffoldMessenger.of(context).clearSnackBars();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Row(
+                              children: [
+                                const Icon(Icons.star_outline_rounded, color: Colors.amber),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '"${tracker.name}" is now a Flex tracker. (Optional)',
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            behavior: SnackBarBehavior.floating,
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
+                      }
+                    },
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      transitionBuilder: (child, anim) =>
+                          ScaleTransition(scale: anim, child: child),
+                      child: Icon(
+                        tracker.isCore ? Icons.star_rounded : Icons.star_outline_rounded,
+                        key: ValueKey(tracker.isCore),
+                        color: tracker.isCore
+                            ? Colors.amber.shade400
+                            : (isDark ? Colors.grey[600] : Colors.grey[400]),
+                        size: 26,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -769,12 +988,14 @@ class SwipeableTrackerCard extends StatelessWidget {
                     ),
                   ),
                 ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    );
+    ),
+  ),
+  ),
+);
   }
 }
 
@@ -834,4 +1055,689 @@ Color _parseColor(String hexStr) {
   } catch (_) {
     return Colors.grey;
   }
+}
+
+// ── Coin Counter Widget ──────────────────────────────────────────────────────
+class _CoinCounterWidget extends StatelessWidget {
+  final int coins;
+  const _CoinCounterWidget({Key? key, required this.coins}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: isDark ? 0.15 : 0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.amber.shade400.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.monetization_on,
+            color: Colors.amber,
+            size: 16,
+          ),
+          const SizedBox(width: 4),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            transitionBuilder: (child, anim) =>
+                ScaleTransition(scale: anim, child: child),
+            child: Text(
+              '$coins',
+              key: ValueKey(coins),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Focus Mandate & Scheduling Bottom Sheet ─────────────────────────────────
+void _showFocusConfigSheet(BuildContext context, Tracker tracker, AppState appState) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = Theme.of(context).extension<AppThemeColors>()!;
+  
+  int selectedInterval = 1; // 1 = Daily, 2 = Every 2 Days, 3 = Every 3 Days, 5 = Every 5 Days, 7 = Weekly, 0 = Custom
+  int customValue = 1;
+  String customUnit = 'Days'; // 'Days', 'Weeks', 'Months'
+  Map<String, dynamic>? aiRoutine;
+  bool isLoadingAI = false;
+  TimeOfDay selectedTime = const TimeOfDay(hour: 9, minute: 0);
+  
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    backgroundColor: isDark ? const Color(0xFF151922) : Colors.white,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          String frequencyDesc = '';
+          int targetLogs = 7;
+          String freqType = 'daily';
+          
+          if (selectedInterval == 1) {
+            frequencyDesc = 'Mandate: Log every day. Target: 7 logs per week.';
+            targetLogs = 7;
+            freqType = 'daily';
+          } else if (selectedInterval == 2) {
+            frequencyDesc = 'Mandate: Log every 2 days. Target: 4 logs per week.';
+            targetLogs = 4;
+            freqType = 'weekly';
+          } else if (selectedInterval == 3) {
+            frequencyDesc = 'Mandate: Log every 3 days. Target: 3 logs per week.';
+            targetLogs = 3;
+            freqType = 'weekly';
+          } else if (selectedInterval == 5) {
+            frequencyDesc = 'Mandate: Log every 5 days. Target: 2 logs per week.';
+            targetLogs = 2;
+            freqType = 'weekly';
+          } else if (selectedInterval == 7) {
+            frequencyDesc = 'Mandate: Log once a week. Target: 1 log per week.';
+            targetLogs = 1;
+            freqType = 'weekly';
+          } else {
+            // Custom Option
+            if (customUnit == 'Days') {
+              targetLogs = (7.0 / customValue).ceil().clamp(1, 7);
+              freqType = customValue == 1 ? 'daily' : 'weekly';
+              frequencyDesc = 'Mandate: Log every $customValue days. Target: $targetLogs logs per week.';
+            } else if (customUnit == 'Weeks') {
+              targetLogs = 1;
+              freqType = 'weekly';
+              frequencyDesc = 'Mandate: Log every $customValue weeks. Target: 1 log per week.';
+            } else {
+              targetLogs = 1;
+              freqType = 'monthly';
+              frequencyDesc = 'Mandate: Log every $customValue months. Target: 1 log per month.';
+            }
+          }
+
+          final String defaultMessage = 'Time to record your progress on "${tracker.name}". Keep it up! 🌟';
+          final String notificationMessage = aiRoutine != null
+              ? (aiRoutine!['message'] ?? defaultMessage)
+              : defaultMessage;
+          
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: 24,
+                right: 24,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.grey[700] : Colors.grey[300],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        const Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Mandated Focus Setup',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Toggling "${tracker.name}" to Focus requires a mandated logging schedule to earn jackpot bonuses!',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    
+                    Text(
+                      'Choose Log Frequency',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Daily'),
+                          selected: selectedInterval == 1,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 1);
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('Every 2 Days'),
+                          selected: selectedInterval == 2,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 2);
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('Every 3 Days'),
+                          selected: selectedInterval == 3,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 3);
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('Every 5 Days'),
+                          selected: selectedInterval == 5,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 5);
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('Weekly'),
+                          selected: selectedInterval == 7,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 7);
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('Custom'),
+                          selected: selectedInterval == 0,
+                          onSelected: (val) {
+                            if (val) setSheetState(() => selectedInterval = 0);
+                          },
+                        ),
+                      ],
+                    ),
+                    if (selectedInterval == 0) ...[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Value',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<int>(
+                                      value: customValue,
+                                      isExpanded: true,
+                                      dropdownColor: isDark ? const Color(0xFF1F2633) : Colors.white,
+                                      items: List.generate(30, (i) => i + 1).map((val) {
+                                        return DropdownMenuItem<int>(
+                                          value: val,
+                                          child: Text('$val'),
+                                        );
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setSheetState(() => customValue = val);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 3,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Unit',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: customUnit,
+                                      isExpanded: true,
+                                      dropdownColor: isDark ? const Color(0xFF1F2633) : Colors.white,
+                                      items: ['Days', 'Weeks', 'Months'].map((unit) {
+                                        return DropdownMenuItem<String>(
+                                          value: unit,
+                                          child: Text(unit),
+                                        );
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setSheetState(() => customUnit = val);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(
+                      frequencyDesc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                        color: colors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Reminder Time',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    InkWell(
+                      onTap: () async {
+                        final TimeOfDay? picked = await showTimePicker(
+                          context: context,
+                          initialTime: selectedTime,
+                        );
+                        if (picked != null) {
+                          setSheetState(() => selectedTime = picked);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.access_time_filled_rounded, color: colors.primary),
+                                const SizedBox(width: 12),
+                                Text(
+                                  selectedTime.format(context),
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                            Icon(Icons.arrow_drop_down, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF1E2430) : Colors.amber.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.notifications_active_outlined, color: Colors.amber, size: 16),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Notification Preview',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.amber[200] : Colors.amber[800],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Will remind you at ${selectedTime.format(context)}: "$notificationMessage"',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.grey[300] : Colors.grey[700],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    
+                    // AI Section
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: colors.primary.withValues(alpha: 0.15),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.auto_awesome, color: colors.primary, size: 20),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'AI Smart Routine',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Let AI suggest the optimal logging routine and motivational push reminders.',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                          const SizedBox(height: 16),
+                          if (isLoadingAI)
+                            const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(12.0),
+                                child: CircularProgressIndicator(),
+                              ),
+                            )
+                          else if (aiRoutine != null) ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.grey[900] : Colors.grey[50],
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.amber.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'AI Recommended Frequency: ${aiRoutine!['display'] ?? ''}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'AI Reminder: "${aiRoutine!['message'] ?? ''}"',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontStyle: FontStyle.italic,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: isLoadingAI
+                                  ? null
+                                  : () async {
+                                      setSheetState(() {
+                                        isLoadingAI = true;
+                                      });
+                                      try {
+                                        final String userPrompt = selectedInterval == 0
+                                            ? 'Recommend a mandated log frequency and notification routine based on the tracker name and description. The user wants to log this tracker every $customValue $customUnit.'
+                                            : 'Recommend a mandated log frequency and notification routine based on the tracker name and description.';
+                                        final result = await AIService.generateNotificationRoutine(
+                                          userPrompt,
+                                          tracker.name,
+                                          tracker.description,
+                                          appState.isPro,
+                                        );
+                                        final String disp = (result['display'] ?? '').toString().toLowerCase();
+                                        
+                                        int interval = 1;
+                                        if (disp.contains('every day') || disp.contains('daily')) {
+                                          interval = 1;
+                                        } else if (disp.contains('every 2 days') || disp.contains('2 days')) {
+                                          interval = 2;
+                                        } else if (disp.contains('every 3 days') || disp.contains('3 days')) {
+                                          interval = 3;
+                                        } else if (disp.contains('every 5 days') || disp.contains('5 days')) {
+                                          interval = 5;
+                                        } else if (disp.contains('weekly') || disp.contains('every week') || disp.contains('7 days')) {
+                                          interval = 7;
+                                        } else {
+                                          // Parse custom recommendations
+                                          interval = 0;
+                                          final RegExp matchDays = RegExp(r'every (\d+) day');
+                                          final RegExp matchWeeks = RegExp(r'every (\d+) week');
+                                          final RegExp matchMonths = RegExp(r'every (\d+) month');
+                                          if (matchDays.hasMatch(disp)) {
+                                            customValue = int.tryParse(matchDays.firstMatch(disp)?.group(1) ?? '1') ?? 1;
+                                            customUnit = 'Days';
+                                          } else if (matchWeeks.hasMatch(disp)) {
+                                            customValue = int.tryParse(matchWeeks.firstMatch(disp)?.group(1) ?? '1') ?? 1;
+                                            customUnit = 'Weeks';
+                                          } else if (matchMonths.hasMatch(disp)) {
+                                            customValue = int.tryParse(matchMonths.firstMatch(disp)?.group(1) ?? '1') ?? 1;
+                                            customUnit = 'Months';
+                                          }
+                                        }
+
+                                        // Apply recommended time if AI suggested one
+                                        final schedule = result['schedule'];
+                                        TimeOfDay recommendedTime = selectedTime;
+                                        if (schedule is List && schedule.isNotEmpty) {
+                                          final first = schedule.first;
+                                          if (first is Map && first.containsKey('hour') && first.containsKey('minute')) {
+                                            final h = int.tryParse(first['hour'].toString());
+                                            final m = int.tryParse(first['minute'].toString());
+                                            if (h != null && m != null) {
+                                              recommendedTime = TimeOfDay(hour: h, minute: m);
+                                            }
+                                          }
+                                        }
+
+                                        setSheetState(() {
+                                          aiRoutine = result;
+                                          selectedInterval = interval;
+                                          selectedTime = recommendedTime;
+                                          isLoadingAI = false;
+                                        });
+                                      } catch (e) {
+                                        setSheetState(() {
+                                          isLoadingAI = false;
+                                        });
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('AI routine generation failed: $e')),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.smart_toy_outlined, size: 18),
+                              label: Text(aiRoutine == null ? 'Generate with AI' : 'Regenerate Routine'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: colors.primary,
+                                side: BorderSide(color: colors.primary),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () async {
+                              String? routineJson;
+                              if (aiRoutine != null) {
+                                // Override the hour/minute in the schedule if user updated it
+                                final schedule = aiRoutine!['schedule'];
+                                if (schedule is List && schedule.isNotEmpty) {
+                                  final first = schedule.first;
+                                  if (first is Map) {
+                                    final Map<String, dynamic> mutableFirst = Map<String, dynamic>.from(first);
+                                    mutableFirst['hour'] = selectedTime.hour;
+                                    mutableFirst['minute'] = selectedTime.minute;
+                                    aiRoutine!['schedule'] = [mutableFirst];
+                                  }
+                                }
+                                routineJson = jsonEncode(aiRoutine);
+                              } else {
+                                final int daysInterval = selectedInterval == 0
+                                    ? (customUnit == 'Days'
+                                        ? customValue
+                                        : (customUnit == 'Weeks'
+                                            ? customValue * 7
+                                            : customValue * 30))
+                                    : (selectedInterval == 1 ? 1 : selectedInterval);
+                                final listDays = daysInterval == 1
+                                    ? <int>[]
+                                    : (daysInterval == 2
+                                        ? [1, 3, 5, 7]
+                                        : (daysInterval == 3
+                                            ? [1, 4, 7]
+                                            : (daysInterval == 5
+                                                ? [1, 5]
+                                                : [1])));
+                                final String displayStr = selectedInterval == 0
+                                    ? 'Every $customValue ${customUnit.toLowerCase()}'
+                                    : (selectedInterval == 1
+                                        ? 'Every day'
+                                        : 'Every $selectedInterval days');
+                                routineJson = jsonEncode({
+                                  'display': displayStr,
+                                  'message': notificationMessage,
+                                  'schedule': [
+                                    {'hour': selectedTime.hour, 'minute': selectedTime.minute, 'days': listDays}
+                                  ]
+                                });
+                              }
+                              
+                              Navigator.pop(ctx);
+                              
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Enabling Focus mode & scheduling alerts...'),
+                                  duration: Duration(seconds: 1),
+                                ),
+                              );
+                              
+                              try {
+                                await appState.enableFocusMode(
+                                  tracker,
+                                  freqType,
+                                  targetLogs,
+                                  routineJson,
+                                );
+                                
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('"${tracker.name}" is now Focus tracker! Mandated target set.'),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                              } catch (e) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Failed to set Focus tracker: $e'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.amber.shade600,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text('Confirm ★'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 }

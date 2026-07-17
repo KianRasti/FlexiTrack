@@ -13,11 +13,14 @@ import '../services/monetization_service.dart';
 import '../services/auth_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/user_profile.dart';
+import '../models/shop_item.dart';
+import '../services/shop_service.dart';
 import 'package:dice_bear/dice_bear.dart';
 import '../utils/avatar_assets.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../widgets/sakura_background.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -33,6 +36,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late ImagePicker _picker;
 
   String _activeCategory = 'Hair & Hats'; 
+  String _shopFilter = 'all'; // 'all', 'owned', 'shop', 'pro'
   Map<String, String> _avatarState = {
     'seed': 'default',
     'skinColor': 'edb98a',
@@ -73,6 +77,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // Random Initialization for new users
       _avatarState['seed'] = DateTime.now().millisecondsSinceEpoch.toString();
     }
+
+    // Refresh server shop catalog when Profile screen opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && appState.shopItems.isEmpty) {
+        appState.fetchShopCatalog();
+      }
+    });
   }
 
   DiceBearRequest get _currentDiceBearRequest {
@@ -103,7 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Returns the active avatar asset list with premium items sorted to the top.
-  List<AvatarAsset> _getActiveList() {
+  List<AvatarAsset> _getActiveList(AppState appState) {
     List<AvatarAsset> list;
     switch (_activeCategory) {
       case 'Hair & Hats': list = AvatarLibrary.tops; break;
@@ -115,8 +126,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       case 'Facial Hair': list = AvatarLibrary.facialHair; break;
       default: return [];
     }
-    // Premium items float to the top of the list
-    return [...list.where((a) => a.isPremium), ...list.where((a) => !a.isPremium)];
+
+    // Apply Shop filters
+    if (_shopFilter == 'owned') {
+      list = list.where((a) => appState.isAvatarAssetUnlocked(a)).toList();
+    } else if (_shopFilter == 'shop') {
+      list = list.where((a) => a.coinPrice > 0 && !appState.isAvatarAssetUnlocked(a)).toList();
+    } else if (_shopFilter == 'pro') {
+      list = list.where((a) => a.isProExclusive).toList();
+    }
+
+    // Premium/purchased items float to the top
+    return [...list.where((a) => a.isPremium || a.coinPrice > 0), ...list.where((a) => !a.isPremium && a.coinPrice == 0)];
   }
 
   String _getActiveStateKey() {
@@ -214,6 +235,227 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isEditing = false);
   }
 
+  void _showPurchaseDialog(BuildContext context, AppState appState, AvatarAsset asset, String stateKey) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // Find matching server item (for RPC purchase)
+    ShopItem? serverItem;
+    try {
+      serverItem = appState.shopItems.firstWhere(
+        (item) => item.assetVariantId == asset.apiValue,
+      );
+    } catch (_) {
+      serverItem = null;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      builder: (ctx) {
+        final canAfford = appState.userCoins >= asset.coinPrice;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.shopping_bag_outlined, color: Colors.amber, size: 40),
+                const SizedBox(height: 12),
+                Text(
+                  'Unlock Custom Look',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Unlock "${asset.label}" permanently for your avatar.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                // Server-validated badge
+                if (serverItem != null) ...[  
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.verified_outlined, size: 12, color: Colors.green[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Server-Validated Purchase',
+                          style: TextStyle(fontSize: 10.5, color: Colors.green[700], fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Price: ',
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: isDark ? Colors.grey[300] : Colors.grey[700],
+                      ),
+                    ),
+                    const Icon(Icons.monetization_on_rounded, color: Colors.amber, size: 18),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${asset.coinPrice}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.amber,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Your Balance: 🪙 ${appState.userCoins} Coins',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: canAfford
+                            ? () async {
+                                Navigator.pop(ctx);
+                                try {
+                                  final success = await appState.purchaseAvatarAsset(asset);
+                                  if (success && mounted) {
+                                    setState(() => _avatarState[stateKey] = asset.apiValue);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('🎉 "${asset.label}" unlocked${serverItem != null ? ' (server-verified)' : ''}!'),
+                                        backgroundColor: Colors.green,
+                                      ),
+                                    );
+                                  }
+                                } on ShopPurchaseException catch (e) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('❌ ${e.message}'),
+                                        backgroundColor: Colors.red[700],
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    FlexiUI.showErrorSnackBar(
+                                      context,
+                                      message: 'Purchase failed: ${ErrorMapper.map(e)}',
+                                    );
+                                  }
+                                }
+                              }
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.amber.shade600,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: Text(canAfford ? 'Unlock' : 'Not Enough Coins'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildShopFilterChip(String filter, String label, bool isDark, Color primaryColor) {
+    final isActive = _shopFilter == filter;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8.0),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: isActive,
+        onSelected: (_) {
+          setState(() {
+            _shopFilter = filter;
+          });
+        },
+        selectedColor: primaryColor,
+        labelStyle: TextStyle(
+          color: isActive ? Colors.white : (isDark ? Colors.grey[300] : Colors.grey[700]),
+          fontSize: 12,
+          fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+    );
+  }
+
+  Widget _buildCategoryChip(String category, IconData icon, bool isDark, Color primaryColor) {
+    final isActive = _activeCategory == category;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8.0),
+      child: ChoiceChip(
+        avatar: Icon(
+          icon,
+          size: 14,
+          color: isActive ? Colors.white : (isDark ? Colors.amber[200] : Colors.amber[700]),
+        ),
+        label: Text(category),
+        selected: isActive,
+        onSelected: (_) {
+          setState(() {
+            _activeCategory = category;
+            _shopFilter = 'all'; // reset shop filter
+          });
+        },
+        selectedColor: Colors.amber.shade600,
+        backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.amber.withValues(alpha: 0.05),
+        labelStyle: TextStyle(
+          color: isActive ? Colors.white : (isDark ? Colors.grey[300] : Colors.grey[700]),
+          fontSize: 12,
+          fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isActive ? Colors.amber.shade700 : Colors.amber.withValues(alpha: 0.2),
+            width: 1,
+          ),
+        ),
+      ),
+    );
+  }
+
   int _calculateStreak(AppState appState) {
     if (appState.recentEntries.isEmpty) return 0;
 
@@ -266,8 +508,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final int streak = _calculateStreak(appState);
     final int trackerCount = appState.trackers.length;
 
-    return Scaffold(
-      appBar: AppBar(
+    return SakuraBackground(
+      isEnabled: appState.activeTheme == 'blossom',
+      child: Scaffold(
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        appBar: AppBar(
         title: const Text(
           'Profile',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
@@ -513,47 +758,147 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     // 1. The Live Preview Stage (Animated for smooth transitions)
                     Center(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        child: _currentDiceBearRequest.toImage(
-                          key: ValueKey(_currentDiceBearRequest.uri.toString()), // Forces animation on change
-                          width: 150,
-                          height: 150,
-                          fit: BoxFit.contain,
-                          placeholderBuilder: (context) => const Center(child: CircularProgressIndicator()),
-                        ),
+                      child: Column(
+                        children: [
+                          // Store Coin Banner
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.amber.withValues(alpha: 0.35),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.monetization_on_rounded,
+                                  color: Colors.amber,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'My Coin Store Balance: ',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.grey[300] : Colors.grey[700],
+                                  ),
+                                ),
+                                Text(
+                                  '${appState.userCoins}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.amber,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: _currentDiceBearRequest.toImage(
+                              key: ValueKey(_currentDiceBearRequest.uri.toString()), // Forces animation on change
+                              width: 150,
+                              height: 150,
+                              fit: BoxFit.contain,
+                              placeholderBuilder: (context) => const Center(child: CircularProgressIndicator()),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          // Server shop catalog status badge
+                          if (appState.isShopLoading)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    color: isDark ? Colors.grey[400] : Colors.grey[500],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Loading shop catalog...',
+                                  style: TextStyle(fontSize: 10, color: isDark ? Colors.grey[500] : Colors.grey[500]),
+                                ),
+                              ],
+                            )
+                          else if (appState.shopItems.isNotEmpty)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.cloud_done_rounded, size: 11, color: Colors.green[500]),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${appState.shopItems.length} items in server catalog · ${appState.serverUnlockedVariants.length} owned',
+                                  style: TextStyle(fontSize: 10, color: isDark ? Colors.grey[500] : Colors.grey[500]),
+                                ),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 16),
 
-                    // 2. The Category Dropdown
-                    DropdownButton<String>(
-                      value: _activeCategory,
-                      isExpanded: true,
-                      items: const [
-                        DropdownMenuItem(value: 'Hair & Hats', child: Text('Hair & Hats')),
-                        DropdownMenuItem(value: 'Clothing', child: Text('Clothing')),
-                        DropdownMenuItem(value: 'Accessories', child: Text('Accessories')),
-                        DropdownMenuItem(value: 'Eyes', child: Text('Eyes')),
-                        DropdownMenuItem(value: 'Eyebrows', child: Text('Eyebrows')),
-                        DropdownMenuItem(value: 'Mouth', child: Text('Mouth')),
-                        DropdownMenuItem(value: 'Facial Hair', child: Text('Facial Hair')),
-                        DropdownMenuItem(value: 'Skin', child: Text('Skin')),
-                      ],
-                      onChanged: (val) => setState(() => _activeCategory = val!),
+                    // 2. The Category Selector (Horizontal scrollable chips)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Row(
+                        children: [
+                          _buildCategoryChip('Hair & Hats', Icons.face, isDark, colors.primary),
+                          _buildCategoryChip('Clothing', Icons.checkroom_rounded, isDark, colors.primary),
+                          _buildCategoryChip('Accessories', Icons.accessibility_new_rounded, isDark, colors.primary),
+                          _buildCategoryChip('Eyes', Icons.visibility_rounded, isDark, colors.primary),
+                          _buildCategoryChip('Eyebrows', Icons.face_retouching_natural_rounded, isDark, colors.primary),
+                          _buildCategoryChip('Mouth', Icons.sentiment_satisfied_alt_rounded, isDark, colors.primary),
+                          _buildCategoryChip('Facial Hair', Icons.face_retouching_natural, isDark, colors.primary),
+                          _buildCategoryChip('Skin', Icons.color_lens_rounded, isDark, colors.primary),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
 
-                    // 3. The Horizontal Wheel (Visual Thumbnails)
+                    // Shop Filters
+                    if (_activeCategory != 'Skin') ...[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _buildShopFilterChip('all', 'All Items', isDark, colors.primary),
+                            _buildShopFilterChip('owned', 'Owned / Free', isDark, colors.primary),
+                            _buildShopFilterChip('shop', 'Shop (🪙)', isDark, colors.primary),
+                            _buildShopFilterChip('pro', 'Pro Exclusive', isDark, colors.primary),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // 3. The Horizontal Wheel (Visual Thumbnails in 2 rows)
                     if (_activeCategory != 'Skin')
                       SizedBox(
-                        height: 100,
-                        child: ListView.builder(
+                        height: 200,
+                        child: GridView.builder(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
-                          itemCount: _getActiveList().length,
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 8,
+                            mainAxisSpacing: 8,
+                            childAspectRatio: 1.05,
+                          ),
+                          itemCount: _getActiveList(appState).length,
                           itemBuilder: (context, index) {
-                            final asset = _getActiveList()[index];
+                            final asset = _getActiveList(appState)[index];
                             final String stateKey = _getActiveStateKey();
                             final bool isSelected = _avatarState[stateKey] == asset.apiValue;
 
@@ -588,17 +933,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             );
 
+                            final isUnlocked = appState.isAvatarAssetUnlocked(asset);
+
                             return GestureDetector(
                               onTap: () {
-                                if (asset.isPremium && !appState.isPro) {
-                                  attemptProAction(context, () {});
-                                  return;
+                                if (isUnlocked) {
+                                  setState(() => _avatarState[stateKey] = asset.apiValue);
+                                } else {
+                                  if (asset.isProExclusive) {
+                                    attemptProAction(context, () {});
+                                  } else if (asset.coinPrice > 0) {
+                                    _showPurchaseDialog(context, appState, asset, stateKey);
+                                  }
                                 }
-                                setState(() => _avatarState[stateKey] = asset.apiValue);
                               },
                               child: Container(
-                                width: 90,
-                                margin: const EdgeInsets.only(right: 8),
                                 decoration: BoxDecoration(
                                   color: isSelected
                                       ? colors.primary.withValues(alpha: 0.1)
@@ -606,7 +955,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   border: Border.all(
                                     color: isSelected
                                         ? colors.primary
-                                        : (asset.isPremium ? Colors.amber : Colors.transparent),
+                                        : (!isUnlocked
+                                            ? (asset.isProExclusive ? Colors.deepPurple.shade300 : Colors.amber.shade300)
+                                            : Colors.transparent),
                                     width: 2,
                                   ),
                                   borderRadius: BorderRadius.circular(12),
@@ -616,12 +967,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     Center(
                                       child: previewRequest.toImage(width: 70, height: 70),
                                     ),
-                                    if (asset.isPremium)
+                                    
+                                    // Lock / Price Tags
+                                    if (!isUnlocked) ...[
+                                      // Lock Icon Overlay
+                                      Positioned(
+                                        top: 4,
+                                        left: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.5),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(
+                                            asset.isProExclusive ? Icons.lock_outline : Icons.lock_outline_rounded,
+                                            color: asset.isProExclusive ? Colors.deepPurple[200] : Colors.amber[200],
+                                            size: 11,
+                                          ),
+                                        ),
+                                      ),
+                                      // Pro Badge or Coin Price Tag
+                                      Positioned(
+                                        top: 4,
+                                        right: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: asset.isProExclusive ? Colors.deepPurple.withValues(alpha: 0.85) : Colors.amber.withValues(alpha: 0.85),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            asset.isProExclusive ? 'PRO' : '🪙${asset.coinPrice}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 7.5,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ] else if (asset.isProExclusive || asset.coinPrice > 0) ...[
+                                      // Unlocked indicator
                                       const Positioned(
                                         top: 4,
                                         right: 4,
-                                        child: Icon(Icons.star, color: Colors.amber, size: 14),
+                                        child: Icon(
+                                          Icons.check_circle_rounded,
+                                          color: Colors.green,
+                                          size: 13,
+                                        ),
                                       ),
+                                    ],
                                     Positioned(
                                       bottom: 4,
                                       left: 0,
@@ -1046,6 +1443,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }

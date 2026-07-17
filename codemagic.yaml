@@ -31,6 +31,17 @@ workflows:
 
       - name: Generate Envied Code Files
         script: |
+          # 1. Sanity check: Fail the build immediately if Codemagic variables are missing
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "❌ ERROR: SUPABASE_URL environment variable is empty! Check your Codemagic dashboard group assignment."
+            exit 1
+          fi
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "❌ ERROR: SUPABASE_ANON_KEY environment variable is empty!"
+            exit 1
+          fi
+
+          # 2. Build the production environmental configuration files
           echo "SUPABASE_URL=$SUPABASE_URL" > .env
           echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> .env
           echo "REVENUECAT_IOS_KEY=$REVENUECAT_IOS_KEY" >> .env
@@ -40,7 +51,6 @@ workflows:
           cp .env lib/env/.env
 
           flutter pub run build_runner build --delete-conflicting-outputs
-
       - name: Initialize Xcode Build Settings
         script: |
           # OPTIMIZED: Changed to match the simulator architecture configuration directly

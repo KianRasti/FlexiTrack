@@ -37,6 +37,27 @@ class DarkTheme {
   static List<BoxShadow> get ambientShadow => [];
 }
 
+class BlossomTheme {
+  static const Color primary = Color(0xFFFF528E); // Hot cherry blossom pink
+  static const Color secondary = Color(0xFFFF85A7); // Soft pink
+  static const Color tertiary = Color(0xFFFFC2D1); // Light blush pink
+  static const Color error = Color(0xFFD32F2F);
+  static const Color background = Color(0xFFFFF0F3); // Pale pastel pink background
+  static const Color surfaceContainerLow = Color(0xFFFFECEF); // Mid pink border/field background
+  static const Color surfaceContainerLowest = Color(0xFFFFFFFF); // Pure white card surface
+  static const Color onSurface = Color(0xFF4A1525); // Deep plum/maroon text for high contrast
+  static const Color onSurfaceVariant = Color(0xFF8C5C6A); // Faded plum
+  static const Color onPrimary = Colors.white;
+
+  static List<BoxShadow> get ambientShadow => const [
+        BoxShadow(
+          color: Color.fromRGBO(255, 82, 142, 0.08),
+          blurRadius: 32,
+          offset: Offset(0, 12),
+        ),
+      ];
+}
+
 class AppThemeColors extends ThemeExtension<AppThemeColors> {
   final Color primary;
   final Color secondary;
@@ -143,6 +164,20 @@ class AppTheme {
     ambientShadow: DarkTheme.ambientShadow,
   );
 
+  static final AppThemeColors _blossomColors = AppThemeColors(
+    primary: BlossomTheme.primary,
+    secondary: BlossomTheme.secondary,
+    tertiary: BlossomTheme.tertiary,
+    error: BlossomTheme.error,
+    background: BlossomTheme.background,
+    surfaceContainerLow: BlossomTheme.surfaceContainerLow,
+    surfaceContainerLowest: BlossomTheme.surfaceContainerLowest,
+    onSurface: BlossomTheme.onSurface,
+    onSurfaceVariant: BlossomTheme.onSurfaceVariant,
+    onPrimary: BlossomTheme.onPrimary,
+    ambientShadow: BlossomTheme.ambientShadow,
+  );
+
   static TextTheme _buildManropeTextTheme(TextTheme base, Color color) {
     return GoogleFonts.manropeTextTheme(base)
         .apply(
@@ -168,8 +203,14 @@ class AppTheme {
         );
   }
 
-  static ThemeData getTheme(bool isDark) {
-    final colors = isDark ? _darkColors : _lightColors;
+  static ThemeData getTheme(String themeName) {
+    final bool isDark = themeName == 'dark';
+    final colors = themeName == 'dark'
+        ? _darkColors
+        : themeName == 'blossom'
+            ? _blossomColors
+            : _lightColors;
+            
     final brightness = isDark ? Brightness.dark : Brightness.light;
     final baseTextTheme =
         isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme;
@@ -287,6 +328,7 @@ class AppTheme {
     );
   }
 
-  static ThemeData get lightTheme => getTheme(false);
-  static ThemeData get darkTheme => getTheme(true);
+  static ThemeData get lightTheme => getTheme('light');
+  static ThemeData get darkTheme => getTheme('dark');
+  static ThemeData get blossomTheme => getTheme('blossom');
 }

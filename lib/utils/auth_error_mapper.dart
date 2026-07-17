@@ -21,6 +21,18 @@ class AuthErrorMapper {
       return 'Your password must be at least 6 characters long.';
     }
 
+    if (message.contains('profiles_username_key') || message.contains('username_key') || message.contains('unique constraint')) {
+      return 'This username is already taken. Please choose another one.';
+    }
+
+    if (message.contains('profiles_display_name_check')) {
+      return 'Full name must be 30 characters or less.';
+    }
+
+    if (message.contains('signup') || message.contains('closed') || message.contains('not allowed')) {
+      return 'Signups are temporarily closed or email verification is required. Please check your dashboard settings.';
+    }
+
     if (message.contains('network error') || message.contains('failed host lookup')) {
       return 'Network error. Please check your internet connection.';
     }
@@ -30,6 +42,6 @@ class AuthErrorMapper {
     }
 
     // Default fallback for unknown auth errors
-    return 'Authentication failed. Please try again or contact support.';
+    return 'Authentication failed: ${e.message}';
   }
 }

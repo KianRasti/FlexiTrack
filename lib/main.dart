@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:developer' as developer;
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'; // 1. Added Supabase Import
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
@@ -17,6 +19,8 @@ import 'screens/analysis_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/update_password_screen.dart';
+import 'screens/tracker_view_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
@@ -67,13 +71,23 @@ class FlexiTrackApp extends StatelessWidget {
     return Consumer<AppState>(
       builder: (context, appState, child) {
         ThemeMode themeMode = ThemeMode.system;
-        if (appState.activeTheme == 'light') themeMode = ThemeMode.light;
-        if (appState.activeTheme == 'dark') themeMode = ThemeMode.dark;
+        ThemeData themeData = AppTheme.lightTheme;
+
+        if (appState.activeTheme == 'light') {
+          themeMode = ThemeMode.light;
+          themeData = AppTheme.lightTheme;
+        } else if (appState.activeTheme == 'dark') {
+          themeMode = ThemeMode.dark;
+          themeData = AppTheme.darkTheme;
+        } else if (appState.activeTheme == 'blossom') {
+          themeMode = ThemeMode.light;
+          themeData = AppTheme.blossomTheme;
+        }
 
         return MaterialApp(
           title: 'FlexiTrack',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
+          theme: themeData,
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
           home: ShowCaseWidget(builder: (context) => const MainLayout()),
@@ -92,18 +106,16 @@ class MainLayout extends StatefulWidget {
 
 class _MainLayoutState extends State<MainLayout> {
   int _selectedIndex = 0;
-  final GlobalKey _one = GlobalKey();
-  final GlobalKey _two = GlobalKey();
-  final GlobalKey _three = GlobalKey();
+  final GlobalKey _one = GlobalKey(); // Summary Card
+  final GlobalKey _two = GlobalKey(); // FAB Add Tracker
+  final GlobalKey _three = GlobalKey(); // Profile Nav Item
+  final GlobalKey _four = GlobalKey(); // Analysis Nav Item
+  final GlobalKey _five = GlobalKey(); // Settings Nav Item
   StreamSubscription<Uri>? _deepLinkSub;
+  StreamSubscription<String>? _notifSub;
   VoidCallback? _appStateListener;
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const ProfileScreen(),
-    const AnalysisScreen(),
-    const SettingsScreen(),
-  ];
+  late final List<Widget> _screens;
 
   void _onItemTapped(int index) {
     setState(() {
@@ -142,11 +154,42 @@ class _MainLayoutState extends State<MainLayout> {
     });
   }
 
+  void _startShowcase() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OnboardingScreen(
+          onNavigateToTab: (index) {
+            setState(() {
+              _selectedIndex = index;
+            });
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _screens = [
+      HomeScreen(
+        summaryCardKey: _one,
+        onStartShowcase: _startShowcase,
+      ),
+      const ProfileScreen(),
+      const AnalysisScreen(),
+      const SettingsScreen(),
+    ];
     AdService.instance.loadRewardedAd();
     _initDeepLinks();
+    
+    // Listen to notification taps when the app is in foreground/background
+    _notifSub = NotificationService().selectNotificationStream.stream.listen((trackerId) {
+      developer.log('Notification tapped stream event received. Redirecting to tracker: $trackerId', name: 'Notif');
+      _redirectToTracker(trackerId);
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<AppState>();
       TelemetryService().triggerDailyPulse(state);
@@ -166,26 +209,301 @@ class _MainLayoutState extends State<MainLayout> {
   @override
   void dispose() {
     _deepLinkSub?.cancel();
+    _notifSub?.cancel();
     // Remove the provider listener to avoid leaks
     final state = context.read<AppState>();
     if (_appStateListener != null) state.removeListener(_appStateListener!);
     super.dispose();
   }
 
+  void _redirectToTracker(String trackerId) {
+    if (!mounted) return;
+    final appState = context.read<AppState>();
+    
+    // Search the user's trackers list for this specific trackerId
+    try {
+      final tracker = appState.trackers.firstWhere(
+        (t) => t.id == trackerId,
+      );
+      
+      developer.log('Redirecting user to TrackerViewScreen for tracker: ${tracker.name}', name: 'Notif');
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => TrackerViewScreen(tracker: tracker),
+        ),
+      );
+    } catch (e) {
+      developer.log('Could not redirect to tracker: tracker ID $trackerId not found or not loaded yet. Error: $e', name: 'Notif');
+    }
+  }
+
   Future<void> _checkFirstLaunch() async {
-    final accepted = await DatabaseService.instance.getMetadata(
-      'legal_accepted',
-    );
-    if (accepted != 'true' && mounted) {
+    final prefs = await SharedPreferences.getInstance();
+    final accepted = prefs.getBool('legal_accepted') ?? false;
+    if (!accepted && mounted) {
       await _showTermsAcceptanceDialog();
     }
 
-    final prefs = await SharedPreferences.getInstance();
+    // Check if the app was launched by tapping on a notification (Cold Start)
+    try {
+      final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
+      final NotificationAppLaunchDetails? launchDetails = await plugin.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp ?? false) {
+        final payload = launchDetails?.notificationResponse?.payload;
+        if (payload != null && payload.isNotEmpty) {
+          final data = jsonDecode(payload);
+          final trackerId = data['tracker_id'] as String?;
+          if (trackerId != null) {
+            developer.log('App launched from notification. Scheduling redirect for tracker: $trackerId', name: 'Notif');
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _redirectToTracker(trackerId);
+            });
+          }
+        }
+      }
+    } catch (e) {
+      developer.log('Error checking notification app launch: $e', name: 'Notif');
+    }
+
+    final hasChosenTheme = prefs.getBool('has_chosen_initial_theme') ?? false;
+    if (!hasChosenTheme && mounted) {
+      await _showThemeSelectionDialog();
+      await prefs.setBool('has_chosen_initial_theme', true);
+    }
+
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
     if (isFirstLaunch && mounted) {
-      ShowCaseWidget.of(context).startShowCase([_one, _two, _three]);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OnboardingScreen(
+            onNavigateToTab: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+          ),
+        ),
+      );
       await prefs.setBool('is_first_launch', false);
     }
+  }
+
+  Future<void> _showThemeSelectionDialog() async {
+    final appState = Provider.of<AppState>(context, listen: false);
+    String selectedTheme = appState.activeTheme;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final colors = Theme.of(context).extension<AppThemeColors>()!;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+
+            Widget buildThemeOption({
+              required String themeValue,
+              required String title,
+              required String description,
+              required IconData icon,
+              required Color accentColor,
+            }) {
+              final isSelected = selectedTheme == themeValue;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    if (isSelected)
+                      BoxShadow(
+                        color: accentColor.withValues(alpha: 0.15),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                  ],
+                ),
+                child: Material(
+                  color: isSelected
+                      ? accentColor.withValues(alpha: 0.08)
+                      : colors.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isSelected ? accentColor : (isDark ? Colors.grey[800]! : Colors.grey[200]!),
+                      width: isSelected ? 2.0 : 1.0,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      setDialogState(() {
+                        selectedTheme = themeValue;
+                      });
+                      // Update the theme instantly in the background for live preview
+                      appState.setTheme(themeValue);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? accentColor.withValues(alpha: 0.15)
+                                  : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              icon,
+                              color: isSelected ? accentColor : (isDark ? Colors.grey[400] : Colors.grey[600]),
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected ? accentColor : null,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  description,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isSelected)
+                            Icon(
+                              Icons.check_circle,
+                              color: accentColor,
+                              size: 20,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return PopScope(
+              canPop: false,
+              child: Dialog(
+                backgroundColor: colors.surfaceContainerLowest,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Choose Your Theme',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: -0.5,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Select a visual style. You can change this later in Settings at any time.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 20),
+                        buildThemeOption(
+                          themeValue: 'system',
+                          title: 'System Default',
+                          description: 'Follow your device\'s light/dark settings',
+                          icon: Icons.phone_android,
+                          accentColor: colors.primary,
+                        ),
+                        buildThemeOption(
+                          themeValue: 'light',
+                          title: 'Light Theme',
+                          description: 'Clean, bright, and classic design',
+                          icon: Icons.light_mode,
+                          accentColor: const Color(0xFF2563EB),
+                        ),
+                        buildThemeOption(
+                          themeValue: 'dark',
+                          title: 'Dark Theme',
+                          description: 'Comfortable on eyes in dark rooms',
+                          icon: Icons.dark_mode,
+                          accentColor: const Color(0xFF6366F1),
+                        ),
+                        buildThemeOption(
+                          themeValue: 'blossom',
+                          title: 'Blossom Pink Theme 🌸',
+                          description: 'Stunning, custom cherry blossom theme',
+                          icon: Icons.spa,
+                          accentColor: const Color(0xFFFF85A7),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: colors.primary.withValues(alpha: 0.3),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            child: const Text(
+                              'Save & Continue',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _showTermsAcceptanceDialog() async {
@@ -356,11 +674,12 @@ class _MainLayoutState extends State<MainLayout> {
                             ),
                             child: ElevatedButton(
                               onPressed: () async {
-                                await DatabaseService.instance.setMetadata('legal_accepted', 'true');
-                                if (context.mounted) {
-                                  Navigator.pop(context);
-                                }
-                              },
+                                 final prefs = await SharedPreferences.getInstance();
+                                 await prefs.setBool('legal_accepted', true);
+                                 if (context.mounted) {
+                                   Navigator.pop(context);
+                                 }
+                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: colors.primary,
                                 foregroundColor: Colors.white,
@@ -401,9 +720,9 @@ class _MainLayoutState extends State<MainLayout> {
       extendBody: true, // required for floating nav bar overlap
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
-        key: _one,
-        title: 'Add New Tracker',
-        description: 'Create a new customized tracker. Define your own metrics or let our AI auto-generate a structure for you.',
+        key: _two,
+        title: 'Create Custom Trackers',
+        description: 'Launch new habit metrics, log parameters, or let our AI auto-generate customized tracking schemas based on your goal descriptions.',
         child: FloatingActionButton(
           onPressed: () async {
             final appState = Provider.of<AppState>(context, listen: false);
@@ -464,20 +783,25 @@ class _MainLayoutState extends State<MainLayout> {
           children: <Widget>[
             _buildNavItem(Icons.list_alt, 'Trackers', 0, colors),
             Showcase(
-              key: _two,
+              key: _three,
               title: 'FlexiTrack Profile',
               description:
-                  'Monitor your tracking streaks, view sync status, and manage your account details.',
+                  'Monitor your daily log streaks, customize avatars, modify display usernames, and register a sync account.',
               child: _buildNavItem(Icons.person, 'Profile', 1, colors),
             ),
             const SizedBox(width: 48), // Space for FAB
             Showcase(
-              key: _three,
-              title: 'AI Insights',
-              description: 'Generate deep-dive AI analysis and correlations for your tracked data.',
+              key: _four,
+              title: 'AI Insights & Trends',
+              description: 'Select logged parameters to render multi-variable correlation charts and trigger AI-generated deep reports.',
               child: _buildNavItem(Icons.analytics, 'Analysis', 2, colors),
             ),
-            _buildNavItem(Icons.settings, 'Settings', 3, colors),
+            Showcase(
+              key: _five,
+              title: 'Settings & Billing',
+              description: 'Configure reminders, toggle preferences, wipe data local-storage, and manage Pro subscriptions.',
+              child: _buildNavItem(Icons.settings, 'Settings', 3, colors),
+            ),
           ],
         ),
       ),

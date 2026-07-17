@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -19,6 +20,8 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   bool _usingUtcFallback = false;
+
+  final StreamController<String> selectNotificationStream = StreamController<String>.broadcast();
 
   // ─── INIT ───────────────────────────────────────────────────────────────────
   Future<void> init() async {
@@ -55,8 +58,21 @@ class NotificationService {
           requestSoundPermission: true,
         ),
       ),
-      onDidReceiveNotificationResponse: (r) =>
-          developer.log('Tapped: ${r.payload}', name: 'Notif'),
+      onDidReceiveNotificationResponse: (NotificationResponse r) {
+        developer.log('Tapped notification: ${r.payload}', name: 'Notif');
+        final payload = r.payload;
+        if (payload != null && payload.isNotEmpty) {
+          try {
+            final data = jsonDecode(payload);
+            final trackerId = data['tracker_id'] as String?;
+            if (trackerId != null) {
+              selectNotificationStream.add(trackerId);
+            }
+          } catch (e) {
+            developer.log('Error parsing tap payload: $e', name: 'Notif');
+          }
+        }
+      },
     );
 
     final android = _plugin

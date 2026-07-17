@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
@@ -8,6 +9,7 @@ import '../providers/app_state.dart';
 import '../screens/login_screen.dart';
 import '../utils/theme.dart';
 import '../env/env.dart';
+import 'sync_engine.dart';
 
 class PurchasesService {
   static Future<void> init() async {
@@ -50,27 +52,70 @@ class PurchasesService {
 
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
   try {
-    // This tells the RevenueCat UI package to fetch your dashboard design and show it natively
     final paywallResult = await RevenueCatUI.presentPaywallIfNeeded("pro");
 
-    // Check if the user successfully completed a test purchase in the sandbox or is already Pro
-    if (paywallResult == PaywallResult.purchased || 
-        paywallResult == PaywallResult.restored ||
-        paywallResult == PaywallResult.notPresented) {
-      
+    // Fetch actual active entitlements from RevenueCat to prevent false-positives
+    final customerInfo = await Purchases.getCustomerInfo();
+    final isUserPro = customerInfo.entitlements.all["pro"]?.isActive == true;
+
+    if (isUserPro) {
       // Update your local state immediately
       if (context.mounted) {
         Provider.of<AppState>(context, listen: false).toggleProStatus(true);
       }
       
+      // Sync status to Supabase backend & migrate offline trackers
+      _syncPurchaseToSupabase(context);
+
       // Run the feature they originally tapped
       onSuccess();
       
     } else {
-      debugPrint("User closed the paywall without subscribing.");
+      debugPrint("Paywall dismissed or closed without an active subscription. Result: $paywallResult");
     }
   } catch (e) {
     debugPrint("Error showing paywall: $e");
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Store Connection Failed'),
+        content: Text(
+          'We were unable to open the premium subscription page. Please check your internet connection or Google Play configuration.\n\nDetails: ${e.toString()}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _syncPurchaseToSupabase(BuildContext context) async {
+  try {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user != null && !user.isAnonymous) {
+      developer.log("PURCHASE: Syncing Pro upgrade to Supabase profile", name: "PurchasesService");
+      
+      // 1. Update public.profiles table
+      await client.from('profiles').update({'is_pro': true}).eq('id', user.id);
+      
+      // 2. Trigger data migration (local offline trackers -> cloud)
+      final syncEngine = SyncEngine();
+      await syncEngine.executeUpgrade(user.id);
+      
+      // 3. Re-fetch user profile to sync AppState
+      if (context.mounted) {
+        await Provider.of<AppState>(context, listen: false).fetchUserProfile(user.id);
+      }
+      developer.log("PURCHASE: Sync to Supabase complete", name: "PurchasesService");
+    }
+  } catch (e) {
+    debugPrint("Error syncing purchase to Supabase: $e");
   }
 }
 
@@ -144,61 +189,8 @@ Future<void> attemptProAction(BuildContext context, VoidCallback onSuccess) asyn
     return;
   }
 
-  // Present a uniform pre-paywall upgrade dialog
-  if (!context.mounted) return;
-  final colors = Theme.of(context).extension<AppThemeColors>()!;
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-
-  final String action = await showDialog<String>(
-    context: context,
-    builder: (ctx) {
-      return AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.workspace_premium, color: colors.primary),
-            const SizedBox(width: 8),
-            const Text('FlexiTrack Pro', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Upgrade to Pro for unlimited trackers, ad-free AI analysis, custom notification pings, and custom avatars.\n\nCloud backup is free for all signed-in users.',
-              style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cancel'),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, 'pro'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            ),
-            child: const Text('Get Pro', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      );
-    },
-  ) ?? 'cancel';
-
-  if (action == 'pro') {
-    if (!context.mounted) return;
-    await _ensureAuthAndPresentPaywall(context, onSuccess);
-  }
+  // Directly trigger the over-the-air RevenueCat paywall UI
+  await _ensureAuthAndPresentPaywall(context, onSuccess);
 }
 
 Future<void> showPremiumUpgradeDialog({
