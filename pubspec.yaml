@@ -42,6 +42,7 @@ dependencies:
   purchases_flutter: ^10.2.3
   purchases_ui_flutter: ^10.2.3
   app_links: ^6.4.0
+  confetti: ^0.8.0
 
 dev_dependencies:
   flutter_test:

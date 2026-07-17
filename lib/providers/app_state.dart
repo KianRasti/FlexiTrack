@@ -4,24 +4,44 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/services.dart'; // for HapticFeedback
+import 'package:intl/intl.dart'; // for DateFormat
 import '../services/database_service.dart';
 import '../models/models.dart';
 import '../models/user_profile.dart';
+import '../models/shop_item.dart';
 import '../services/notification_service.dart';
 import '../services/telemetry_service.dart';
 import '../services/sync_engine.dart';
 import '../services/monetization_service.dart';
 import '../services/purchases_service.dart';
+import '../services/shop_service.dart';
+import '../utils/avatar_assets.dart';
 
 class AppState extends ChangeNotifier {
   final DatabaseService _db = DatabaseService.instance;
   final SyncEngine _syncEngine = SyncEngine();
+  final ShopService _shopService = ShopService();
 
   List<Tracker> trackers = [];
   List<Category> categories = [];
   List<Entry> recentEntries = [];
   List<TrackerAnalysis> overallAnalyses = [];
   bool isLoading = true;
+
+  /// Holds the list of apiValues for purchased avatar cosmetics (local cache).
+  List<String> unlockedAvatarAssets = [];
+
+  // ── Server-Driven Shop State ─────────────────────────────────────────────
+
+  /// Full catalog of purchasable items fetched from the server `shop_items` table.
+  List<ShopItem> shopItems = [];
+
+  /// Set of asset_variant_ids the user has purchased server-side (from user_purchases).
+  Set<String> serverUnlockedVariants = {};
+
+  /// True while the shop catalog is being fetched.
+  bool isShopLoading = false;
 
   /// Set to true when Supabase fires a passwordRecovery auth event.
   /// Consumers (e.g. main.dart) observe this and navigate to UpdatePasswordScreen.
@@ -60,6 +80,63 @@ class AppState extends ChangeNotifier {
   int get freeAnalysesUsed => _profile?.freeAnalysesUsed ?? 0;
   String get userTier => isPro ? 'pro' : 'free';
   int get adsWatchedForBonus => adsWatchedByFeature['extra_tracker_slot'] ?? 0;
+
+  // ── Gamification Computed Properties ────────────────────────────────────
+
+  /// Current coin balance from the user profile.
+  int get userCoins => _profile?.coins ?? 0;
+
+  /// Trackers marked as Focus (starred).
+  List<Tracker> get focusTrackers => trackers.where((t) => t.isCore).toList();
+
+  /// Number of Focus trackers whose [frequencyType] is 'daily'.
+  int get dailyFocusTotal {
+    return focusTrackers.where((t) => t.frequencyType == 'daily').length;
+  }
+
+  /// Number of daily Focus trackers that have at least one entry logged today.
+  int get dailyFocusCompleted {
+    final todayStr = _todayString();
+    return focusTrackers.where((t) {
+      if (t.frequencyType != 'daily') return false;
+      return recentEntries.any(
+        (e) => e.trackerId == t.id && e.createdAt.toIso8601String().startsWith(todayStr),
+      );
+    }).length;
+  }
+
+  /// 0.0 – 1.0 daily completion ratio (NaN-safe).
+  double get dailyProgress {
+    if (dailyFocusTotal == 0) return 0.0;
+    return (dailyFocusCompleted / dailyFocusTotal).clamp(0.0, 1.0);
+  }
+
+  /// Total required Focus logs across the active week (Mon–Sun).
+  int get weeklyFocusTarget {
+    if (focusTrackers.isEmpty) return 1; // avoid /0
+    return focusTrackers.fold(0, (sum, t) => sum + t.targetLogsPerPeriod);
+  }
+
+  /// Actual Focus entries logged in the last 7 calendar days.
+  int get weeklyFocusLogged {
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    return recentEntries.where((e) {
+      final isFocus = focusTrackers.any((t) => t.id == e.trackerId);
+      return isFocus && e.createdAt.isAfter(cutoff);
+    }).length;
+  }
+
+  /// 0.0 – 1.0 weekly completion ratio (NaN-safe).
+  double get weeklyProgress {
+    final target = weeklyFocusTarget;
+    if (target <= 0) return 0.0;
+    return (weeklyFocusLogged / target).clamp(0.0, 1.0);
+  }
+
+  static String _todayString() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}';
+  }
 
 
 
@@ -159,6 +236,9 @@ class AppState extends ChangeNotifier {
 
         // Step 4: Rebuild UI with fresh local SQLite data
         await fetchData();
+
+        // Step 5: Load server-driven shop catalog (non-blocking background)
+        fetchShopCatalog().ignore();
         notifyListeners();
 
       } else if (event == AuthChangeEvent.passwordRecovery) {
@@ -176,6 +256,8 @@ class AppState extends ChangeNotifier {
     await _initializeAuth();
     await loadSettings();
     await fetchData();
+    // Load shop catalog in background after cold start
+    fetchShopCatalog().ignore();
   }
 
 
@@ -420,7 +502,103 @@ class AppState extends ChangeNotifier {
     customizeNotifClicked = prefs.getInt('customizeNotifClicked') ?? 0;
     exportJsonClicked = prefs.getInt('exportJsonClicked') ?? 0;
 
+    unlockedAvatarAssets = prefs.getStringList('unlockedAvatarAssets') ?? [];
+
     notifyListeners();
+  }
+
+  /// Checks if an avatar customization asset is unlocked for the current user.
+  /// Free items are always unlocked. Pro users get everything unlocked for free.
+  /// Merges server-validated purchases (serverUnlockedVariants) with local cache.
+  bool isAvatarAssetUnlocked(AvatarAsset asset) {
+    if (!asset.isPremium && asset.coinPrice == 0) return true;
+    if (isPro) return true;
+    // Check server-validated purchases first (source of truth)
+    if (serverUnlockedVariants.contains(asset.apiValue)) return true;
+    // Fallback to local cache for offline access
+    return unlockedAvatarAssets.contains(asset.apiValue);
+  }
+
+  /// Purchases an avatar asset via the server-side RPC.
+  /// Returns true on success, false with an optional error message on failure.
+  /// Throws [ShopPurchaseException] on server validation errors.
+  Future<bool> purchaseAvatarAsset(AvatarAsset asset) async {
+    // Find the matching server-side ShopItem for this asset
+    ShopItem? matchingItem;
+    try {
+      matchingItem = shopItems.firstWhere(
+        (item) => item.assetVariantId == asset.apiValue,
+      );
+    } catch (_) {
+      matchingItem = null;
+    }
+
+    if (matchingItem != null) {
+      // ── Server-validated purchase via RPC ──────────────────────────────
+      await _shopService.purchaseItem(matchingItem.id); // throws ShopPurchaseException on failure
+      
+      // On success, update local unlocks from server
+      serverUnlockedVariants.add(asset.apiValue);
+      if (!unlockedAvatarAssets.contains(asset.apiValue)) {
+        unlockedAvatarAssets.add(asset.apiValue);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList('unlockedAvatarAssets', unlockedAvatarAssets);
+      }
+
+      // Refresh the coin balance from server (RPC already deducted server-side)
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) await fetchUserProfile(user.id);
+      
+      developer.log('SHOP RPC: Unlocked "${asset.label}" via server RPC.', name: 'AppState');
+    } else {
+      // ── Fallback: local-only (free item or catalog not yet loaded) ─────
+      if (userCoins < asset.coinPrice) return false;
+      await _updateCoinsLocally(-asset.coinPrice);
+      if (!unlockedAvatarAssets.contains(asset.apiValue)) {
+        unlockedAvatarAssets.add(asset.apiValue);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList('unlockedAvatarAssets', unlockedAvatarAssets);
+      }
+      developer.log('SHOP LOCAL: Unlocked "${asset.label}" (fallback, no server item found).', name: 'AppState');
+    }
+
+    notifyListeners();
+    return true;
+  }
+
+  /// Fetches the server shop catalog and the user's existing purchases.
+  /// Called after sign-in and on demand (e.g. when Profile screen opens).
+  Future<void> fetchShopCatalog() async {
+    isShopLoading = true;
+    notifyListeners();
+    try {
+      final results = await Future.wait([
+        _shopService.fetchShopItems(),
+        _shopService.fetchUserPurchasedVariantIds(),
+      ]);
+      shopItems = results[0] as List<ShopItem>;
+      serverUnlockedVariants = results[1] as Set<String>;
+
+      // Merge server unlocks into local cache
+      for (final variantId in serverUnlockedVariants) {
+        if (!unlockedAvatarAssets.contains(variantId)) {
+          unlockedAvatarAssets.add(variantId);
+        }
+      }
+      // Persist merged list locally for offline access
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('unlockedAvatarAssets', unlockedAvatarAssets);
+
+      developer.log(
+        'SHOP: Fetched ${shopItems.length} items, ${serverUnlockedVariants.length} owned.',
+        name: 'AppState',
+      );
+    } catch (e) {
+      developer.log('SHOP: fetchShopCatalog error: $e', name: 'AppState');
+    } finally {
+      isShopLoading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> logHighIntentClick(String feature) async {
@@ -712,6 +890,7 @@ class AppState extends ChangeNotifier {
       } else {
         trackers.insert(0, dbTracker);
       }
+      HapticFeedback.mediumImpact().ignore();
       notifyListeners();
     } catch (e) {
       trackers.removeWhere((t) => t.id == tracker.id);
@@ -743,6 +922,7 @@ class AppState extends ChangeNotifier {
       } else {
         categories.add(dbCat);
       }
+      HapticFeedback.mediumImpact().ignore();
       notifyListeners();
       return dbCat;
     } catch (e) {
@@ -787,6 +967,7 @@ class AppState extends ChangeNotifier {
   /// Adds a daily entry and updates the local state immediately for reactivity.
   Future<void> logDailyEntry(String trackerId, Map<String, dynamic> values, {DateTime? entryDate}) async {
     try {
+      HapticFeedback.lightImpact().ignore();
       final entry = await _db.addEntry(trackerId, values, createdAt: entryDate);
       
       // Append to the local list immediately for UI reactivity (e.g., Profile Streak)
@@ -794,6 +975,16 @@ class AppState extends ChangeNotifier {
       // Keep only last 50 for performance
       if (recentEntries.length > 50) {
         recentEntries = recentEntries.sublist(0, 50);
+      }
+
+      // Update last_logged_at on the tracker (denormalised cache)
+      final trackerIdx = trackers.indexWhere((t) => t.id == trackerId);
+      Tracker? tracker;
+      if (trackerIdx != -1) {
+        final updated = trackers[trackerIdx].copyWith(lastLoggedAt: entry.createdAt);
+        trackers[trackerIdx] = updated;
+        tracker = updated;
+        _db.updateTracker(updated).ignore();
       }
       
       // Streak Sync Logic
@@ -849,12 +1040,33 @@ class AppState extends ChangeNotifier {
                isPro: _profile!.isPro,
                freeAnalysesUsed: _profile!.freeAnalysesUsed,
                lastAnalysisReset: _profile!.lastAnalysisReset,
+               coins: _profile!.coins,
+               equippedIconId: _profile!.equippedIconId,
             );
           }
         }
       }
 
       notifyListeners();
+
+      // Sync focus progress to cloud for authenticated users
+      if (tracker != null && tracker.isCore && isAuthenticated) {
+        final user = Supabase.instance.client.auth.currentUser;
+        if (user != null) {
+          final logDate = (entryDate ?? DateTime.now()).toIso8601String().split('T')[0];
+          Supabase.instance.client.rpc('upsert_focus_log', params: {
+            'p_tracker_id': trackerId,
+            'p_log_date': logDate,
+          }).then((_) {
+            developer.log('SYNC: Upserted focus log to Supabase for $trackerId on $logDate', name: 'AppState');
+          }).catchError((e) {
+            developer.log('SYNC ERROR (upsert_focus_log): $e', name: 'AppState');
+          });
+        }
+      }
+
+      // Evaluate and award coins (async, non-blocking)
+      _evaluateAndAwardCoins(trackerId).ignore();
 
       // Log Telemetry Event
       await TelemetryService().logEvent('daily_entry_logged', payload: {
@@ -880,6 +1092,241 @@ class AppState extends ChangeNotifier {
       developer.log('Failed to update tracker: $e', name: 'AppState');
       await fetchData(); // Rollback local state
       rethrow;
+    }
+  }
+
+  // ── Gamification Methods ───────────────────────────────────────────────────
+
+  /// Toggles the [isCore] flag on a tracker (optimistic UI + DB write).
+  Future<void> toggleCoreStatus(Tracker tracker) async {
+    final updated = tracker.copyWith(isCore: !tracker.isCore);
+    await _updateTrackerInStateAndDb(updated);
+    // Sync to cloud if signed in
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      Supabase.instance.client
+          .from('trackers')
+          .update({'is_core': updated.isCore})
+          .eq('id', tracker.id)
+          .then((_) {})
+          .catchError((e) { developer.log('Cloud core toggle failed: $e', name: 'AppState'); return null; });
+    }
+    developer.log(
+      'GAMIFY: Tracker "${tracker.name}" is now ${updated.isCore ? "Core" : "Flex"}',
+      name: 'AppState',
+    );
+  }
+
+  /// Sets a tracker as Focus with a specific frequency, target, and notification routine.
+  Future<void> enableFocusMode(
+    Tracker tracker,
+    String frequencyType,
+    int targetLogsPerPeriod,
+    String? notificationRoutine,
+  ) async {
+    final updated = tracker.copyWith(
+      isCore: true,
+      frequencyType: frequencyType,
+      targetLogsPerPeriod: targetLogsPerPeriod,
+      notificationsEnabled: notificationRoutine != null,
+      notificationRoutine: notificationRoutine,
+    );
+    await _updateTrackerInStateAndDb(updated);
+
+    // Sync to cloud if signed in
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      Supabase.instance.client.from('trackers').update({
+        'is_core': true,
+        'frequency_type': frequencyType,
+        'target_logs_per_period': targetLogsPerPeriod,
+        'notifications_enabled': notificationRoutine != null,
+        'notification_routine': notificationRoutine,
+      }).eq('id', tracker.id).ignore();
+    }
+
+    // Sync local notifications
+    if (notificationRoutine != null) {
+      await NotificationService().syncTrackerNotifications(updated);
+    }
+  }
+
+  /// Updates a tracker’s scheduling frequency and log target.
+  Future<void> setTrackerFrequency(
+    Tracker tracker,
+    String frequencyType,
+    int targetLogsPerPeriod,
+  ) async {
+    final updated = tracker.copyWith(
+      frequencyType: frequencyType,
+      targetLogsPerPeriod: targetLogsPerPeriod,
+    );
+    await _updateTrackerInStateAndDb(updated);
+    // Sync to cloud if signed in
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      Supabase.instance.client.from('trackers').update({
+        'frequency_type': frequencyType,
+        'target_logs_per_period': targetLogsPerPeriod,
+      }).eq('id', tracker.id).ignore();
+    }
+  }
+
+  // ── Coin Engine ────────────────────────────────────────────────────────────
+
+  /// Called after every [logDailyEntry]. Determines and awards coins.
+  ///
+  /// Rules:
+  /// • Flex tracker log → +1 coin, capped at 5 per calendar day.
+  /// • All daily Core trackers completed → Jackpot once per calendar day.
+  ///   Jackpot formula: 10 + (coreTrackers.length * 3)
+  int _getWeekOfYear(DateTime date) {
+    final dayOfYear = int.parse(DateFormat("D").format(date));
+    return ((dayOfYear - date.weekday + 10) / 7).floor();
+  }
+
+  /// Called after every [logDailyEntry]. Determines and awards coins.
+  ///
+  /// Rules:
+  /// • Flex tracker log → +1 coin, capped at 5 per calendar day.
+  /// • Focus log → + (2 + focusTrackers.length) coins on first completion today.
+  /// • All daily Focus trackers completed → Daily Jackpot (10 + focusTrackers.length * 3) once per day.
+  /// • Weekly Focus target 100% completed → Weekly Jackpot (50 + focusTrackers.length * 15) once per week.
+  Future<void> _evaluateAndAwardCoins(String trackerId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = _todayString();
+      final tracker = trackers.firstWhere(
+        (t) => t.id == trackerId,
+        orElse: () => trackers.isEmpty ? throw Exception('No trackers') : trackers.first,
+      );
+
+      // —— Flex Coin (+1, capped at 5/day) —————————————————————————————————
+      if (!tracker.isCore) {
+        const maxFlexCoinsPerDay = 5;
+        final flexKey = 'flex_coins_$today';
+        final flexToday = prefs.getInt(flexKey) ?? 0;
+
+        if (flexToday < maxFlexCoinsPerDay) {
+          await prefs.setInt(flexKey, flexToday + 1);
+          await _updateCoinsLocally(1);
+          developer.log('GAMIFY: +1 Flex coin (total today: ${flexToday + 1})', name: 'AppState');
+        } else {
+          developer.log('GAMIFY: Flex coin cap reached for today ($flexToday/$maxFlexCoinsPerDay).', name: 'AppState');
+        }
+        return; // Flex tracker — don’t check core jackpot
+      }
+
+      // —— Focus Completion Coin (2 + focusTrackers.length) ————————————————
+      // Only award if it is the first completion of this Focus tracker today
+      final entriesToday = recentEntries.where((e) =>
+        e.trackerId == trackerId &&
+        e.createdAt.toIso8601String().startsWith(today)
+      ).toList();
+
+      if (entriesToday.length <= 1) { // 1 because the entry we just logged is in recentEntries
+        final focusCompletionReward = 2 + focusTrackers.length;
+        await _updateCoinsLocally(focusCompletionReward);
+        _focusCompletedEarned = focusCompletionReward;
+        developer.log('GAMIFY: +$focusCompletionReward Focus completion coins (scaled by focus count)', name: 'AppState');
+      }
+
+      // —— Daily Core Jackpot (once per calendar day) ———————————————————
+      final jackpotKey = 'daily_jackpot_$today';
+      final alreadyAwarded = prefs.getBool(jackpotKey) ?? false;
+      if (!alreadyAwarded) {
+        // Re-evaluate after inserting the new entry (already in recentEntries)
+        if (dailyFocusCompleted >= dailyFocusTotal && dailyFocusTotal > 0) {
+          final jackpot = 10 + (focusTrackers.length * 3);
+          await prefs.setBool(jackpotKey, true);
+          await _updateCoinsLocally(jackpot);
+          developer.log(
+            'GAMIFY: 🎉 Daily jackpot! +$jackpot coins (${focusTrackers.length} focus trackers)',
+            name: 'AppState',
+          );
+          // Signal the UI to show celebration overlay
+          _jackpotEarned = jackpot;
+        }
+      }
+
+      // —— Weekly Focus Jackpot (once per calendar week) ———————————————————
+      final now = DateTime.now();
+      final weekKey = 'weekly_jackpot_${now.year}_${_getWeekOfYear(now)}';
+      final alreadyWeeklyAwarded = prefs.getBool(weekKey) ?? false;
+      if (!alreadyWeeklyAwarded) {
+        // Check if weekly target is achieved
+        if (weeklyProgress >= 1.0) {
+          final weeklyJackpot = 50 + (focusTrackers.length * 15);
+          await prefs.setBool(weekKey, true);
+          await _updateCoinsLocally(weeklyJackpot);
+          developer.log(
+            'GAMIFY: 🏆 Weekly jackpot! +$weeklyJackpot coins (${focusTrackers.length} focus trackers)',
+            name: 'AppState',
+          );
+          _weeklyJackpotEarned = weeklyJackpot;
+        }
+      }
+
+      notifyListeners();
+    } catch (e) {
+      developer.log('GAMIFY ERROR (_evaluateAndAwardCoins): $e', name: 'AppState');
+    }
+  }
+
+  /// The most recent jackpot amount (non-zero means celebrate).
+  /// UI reads this once and then clears it via [clearJackpot].
+  int _jackpotEarned = 0;
+  int get jackpotEarned => _jackpotEarned;
+  void clearJackpot() {
+    _jackpotEarned = 0;
+  }
+
+  int _weeklyJackpotEarned = 0;
+  int get weeklyJackpotEarned => _weeklyJackpotEarned;
+  void clearWeeklyJackpot() {
+    _weeklyJackpotEarned = 0;
+  }
+
+  int _focusCompletedEarned = 0;
+  int get focusCompletedEarned => _focusCompletedEarned;
+  void clearFocusCompletedEarned() {
+    _focusCompletedEarned = 0;
+  }
+
+  /// Increments the local [UserProfile.coins] and persists to Supabase.
+  Future<void> _updateCoinsLocally(int delta) async {
+    if (_profile == null) return;
+    final newCoins = (_profile!.coins + delta).clamp(0, 999999);
+    _profile = UserProfile(
+      id: _profile!.id,
+      email: _profile!.email,
+      displayName: _profile!.displayName,
+      fullName: _profile!.fullName,
+      username: _profile!.username,
+      avatarUrl: _profile!.avatarUrl,
+      streakCount: _profile!.streakCount,
+      lastActiveDate: _profile!.lastActiveDate,
+      isPro: _profile!.isPro,
+      freeAnalysesUsed: _profile!.freeAnalysesUsed,
+      lastAnalysisReset: _profile!.lastAnalysisReset,
+      avatarState: _profile!.avatarState,
+      proStartedDate: _profile!.proStartedDate,
+      nextPaymentDueDate: _profile!.nextPaymentDueDate,
+      proEndDate: _profile!.proEndDate,
+      coins: newCoins,
+      equippedIconId: _profile!.equippedIconId,
+    );
+    notifyListeners();
+
+    // Persist to Supabase
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      Supabase.instance.client
+          .from('profiles')
+          .update({'coins': newCoins})
+          .eq('id', user.id)
+          .then((_) {})
+          .catchError((e) { developer.log('GAMIFY: Coin sync failed: $e', name: 'AppState'); return null; });
     }
   }
 

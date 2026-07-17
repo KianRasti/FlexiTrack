@@ -117,13 +117,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
         final localTracker = await LocalDatabaseService.instance.getTracker(tracker.id);
         if (localTracker != null) {
           mergedTrackers.add(tracker.copyWith(
-            description: localTracker.description,
-            notificationRoutine: localTracker.notificationRoutine,
-            notificationsEnabled: localTracker.notificationsEnabled,
             pinned: localTracker.pinned,
-            notificationType: localTracker.notificationType,
-            customMsgText: localTracker.customMsgText,
-            scheduledTime: localTracker.scheduledTime,
           ));
         } else {
           await LocalDatabaseService.instance.syncTracker(tracker);
@@ -153,13 +147,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       final localTracker = await LocalDatabaseService.instance.getTracker(id);
       if (localTracker != null) {
         return tracker.copyWith(
-          description: localTracker.description,
-          notificationRoutine: localTracker.notificationRoutine,
-          notificationsEnabled: localTracker.notificationsEnabled,
           pinned: localTracker.pinned,
-          notificationType: localTracker.notificationType,
-          customMsgText: localTracker.customMsgText,
-          scheduledTime: localTracker.scheduledTime,
         );
       } else {
         await LocalDatabaseService.instance.syncTracker(tracker);
@@ -228,6 +216,15 @@ class SupabaseDatabaseService implements BaseDatabaseService {
         'data_points': tracker.fields.map((f) => f.toMap()).toList(),
       },
       'free_routines_generated': tracker.freeRoutinesGenerated,
+      'is_core': tracker.isCore,
+      'frequency_type': tracker.frequencyType,
+      'target_logs_per_period': tracker.targetLogsPerPeriod,
+      'last_logged_at': tracker.lastLoggedAt?.toIso8601String(),
+      'notification_routine': tracker.notificationRoutine,
+      'notifications_enabled': tracker.notificationsEnabled,
+      'notification_type': tracker.notificationType,
+      'scheduled_time': tracker.scheduledTime,
+      'custom_msg_text': tracker.customMsgText,
       'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', tracker.id).eq('user_id', userId);
 

@@ -20,6 +20,7 @@ import 'screens/settings_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/update_password_screen.dart';
 import 'screens/tracker_view_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
 import 'services/database_service.dart';
@@ -154,13 +155,18 @@ class _MainLayoutState extends State<MainLayout> {
   }
 
   void _startShowcase() {
-    // Reset index to Home Screen so the summary card is visible
-    setState(() {
-      _selectedIndex = 0;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
-    });
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OnboardingScreen(
+          onNavigateToTab: (index) {
+            setState(() {
+              _selectedIndex = index;
+            });
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -268,7 +274,18 @@ class _MainLayoutState extends State<MainLayout> {
 
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
     if (isFirstLaunch && mounted) {
-      ShowCaseWidget.of(context).startShowCase([_one, _two, _three, _four, _five]);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OnboardingScreen(
+            onNavigateToTab: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+          ),
+        ),
+      );
       await prefs.setBool('is_first_launch', false);
     }
   }
@@ -311,7 +328,6 @@ class _MainLayoutState extends State<MainLayout> {
                   color: isSelected
                       ? accentColor.withValues(alpha: 0.08)
                       : colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                     side: BorderSide(

@@ -118,19 +118,22 @@ class SakuraCardBackground extends StatelessWidget {
   final Color? flowerColor;
   final Color? stamenColor;
 
+  final BorderRadius? borderRadius;
+
   const SakuraCardBackground({
     Key? key,
     required this.child,
     this.isEnabled = true,
     this.flowerColor,
     this.stamenColor,
+    this.borderRadius,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     if (!isEnabled) return child;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: borderRadius ?? BorderRadius.circular(20),
       child: CustomPaint(
         painter: _SakuraCardPainter(
           flowerColor: flowerColor,
