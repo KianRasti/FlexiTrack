@@ -440,6 +440,27 @@ class NotificationService {
     );
   }
 
+  Future<void> showInstantNotification(int id, String title, String body, {String? payload}) async {
+    if (!_initialized) await init();
+    await _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _kChannelId,
+          _kChannelName,
+          channelDescription: _kChannelDesc,
+          importance: Importance.max,
+          priority: Priority.high,
+          icon: 'app_icon',
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: payload,
+    );
+  }
+
   // ─── HELPERS ────────────────────────────────────────────────────────────────
   String _dayName(int d) =>
       {

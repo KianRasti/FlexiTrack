@@ -21,6 +21,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
 
   String _selectedType = 'announcement';
   String _selectedAudience = 'all';
+  String _selectedDisplayFormat = 'popup';
   bool _isPublishing = false;
   bool _isLoadingBroadcasts = true;
 
@@ -28,6 +29,12 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
 
   final List<String> _types = ['announcement', 'update', 'promotion', 'alert', 'tip'];
   final List<String> _audiences = ['all', 'pro', 'free'];
+  final List<Map<String, String>> _displayFormats = [
+    {'id': 'popup', 'name': '🗂️ Modal Popup'},
+    {'id': 'banner', 'name': '🔔 Top Banner Toast'},
+    {'id': 'notif_bar', 'name': '📱 System Notification Bar'},
+    {'id': 'full_dialog', 'name': '✨ Full-Screen Hero'},
+  ];
 
   @override
   void initState() {
@@ -104,6 +111,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
         'body': _bodyController.text.trim(),
         'type': _selectedType,
         'target_audience': _selectedAudience,
+        'display_format': _selectedDisplayFormat,
         'action_label': _actionLabelController.text.trim().isEmpty
             ? null
             : _actionLabelController.text.trim(),
@@ -329,6 +337,25 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    value: _selectedDisplayFormat,
+                    decoration: const InputDecoration(
+                      labelText: 'Notification Display Format',
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
+                    isDense: true,
+                    isExpanded: true,
+                    items: _displayFormats.map((df) {
+                      return DropdownMenuItem(
+                        value: df['id'],
+                        child: Text(df['name']!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedDisplayFormat = val);
+                    },
+                  ),
+                  const SizedBox(height: 16),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -491,7 +518,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  _selectedType.toUpperCase(),
+                  '${_selectedDisplayFormat.toUpperCase()} • ${_selectedType.toUpperCase()}',
                   style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: colors.primary),
                 ),
               ),
@@ -540,7 +567,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                     Text(b.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     const SizedBox(height: 2),
                     Text(
-                      'Audience: ${b.targetAudience.toUpperCase()} • ${b.type.toUpperCase()}',
+                      'Audience: ${b.targetAudience.toUpperCase()} • Format: ${b.displayFormat.toUpperCase()} • ${b.type.toUpperCase()}',
                       style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.bold),
                     ),
                   ],

@@ -8,12 +8,15 @@ import '../providers/app_state.dart';
 import '../utils/theme.dart';
 import 'navigation_service.dart';
 
+import 'notification_service.dart';
+
 class SystemBroadcast {
   final String id;
   final String title;
   final String body;
   final String type; // announcement, update, promotion, alert, tip
   final String targetAudience; // all, pro, free
+  final String displayFormat; // popup, banner, notif_bar, full_dialog
   final String? actionLabel;
   final String? actionUrl;
   final bool isActive;
@@ -29,6 +32,7 @@ class SystemBroadcast {
     required this.body,
     required this.type,
     required this.targetAudience,
+    this.displayFormat = 'popup',
     this.actionLabel,
     this.actionUrl,
     required this.isActive,
@@ -46,6 +50,7 @@ class SystemBroadcast {
       body: map['body']?.toString() ?? '',
       type: map['type']?.toString() ?? 'announcement',
       targetAudience: map['target_audience']?.toString() ?? 'all',
+      displayFormat: map['display_format']?.toString() ?? 'popup',
       actionLabel: map['action_label']?.toString(),
       actionUrl: map['action_url']?.toString(),
       isActive: map['is_active'] ?? true,
@@ -64,6 +69,7 @@ class SystemBroadcast {
       'body': body,
       'type': type,
       'target_audience': targetAudience,
+      'display_format': displayFormat,
       'action_label': actionLabel,
       'action_url': actionUrl,
       'is_active': isActive,
@@ -71,7 +77,6 @@ class SystemBroadcast {
       'clicks_count': clicksCount,
       'dismiss_count': dismissCount,
       'created_at': createdAt.toIso8601String(),
-      'expires_at': expiresAt?.toIso8601String(),
     };
   }
 
@@ -199,6 +204,220 @@ class RemoteBroadcastService {
         break;
     }
 
+    switch (broadcast.displayFormat) {
+      case 'banner':
+        _showTopBanner(context, broadcast, colors, isDark, typeIcon, typeColor);
+        break;
+      case 'notif_bar':
+        _showNotificationBarTray(broadcast);
+        break;
+      case 'full_dialog':
+        _showFullHeroDialog(context, broadcast, colors, isDark, typeIcon, typeColor);
+        break;
+      case 'popup':
+      default:
+        _showBottomSheetModal(context, broadcast, colors, isDark, typeIcon, typeColor);
+        break;
+    }
+  }
+
+  void _showNotificationBarTray(SystemBroadcast broadcast) {
+    try {
+      NotificationService().showInstantNotification(
+        broadcast.id.hashCode,
+        broadcast.title,
+        broadcast.body,
+      );
+    } catch (e) {
+      developer.log('Error showing notification bar tray: $e', name: 'RemoteBroadcastService');
+    }
+  }
+
+  void _showTopBanner(
+    BuildContext context,
+    SystemBroadcast broadcast,
+    AppThemeColors colors,
+    bool isDark,
+    IconData typeIcon,
+    Color typeColor,
+  ) {
+    ScaffoldMessenger.of(context).showMaterialBanner(
+      MaterialBanner(
+        elevation: 6,
+        padding: const EdgeInsets.all(16),
+        backgroundColor: isDark ? colors.surfaceContainerLowest : Colors.white,
+        leading: CircleAvatar(
+          backgroundColor: typeColor.withValues(alpha: 0.2),
+          child: Icon(typeIcon, color: typeColor, size: 20),
+        ),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              broadcast.title,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: isDark ? Colors.white : Colors.black,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              broadcast.body,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? Colors.grey[300] : Colors.grey[800],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+              logBroadcastDismiss(broadcast.id);
+            },
+            child: const Text('Dismiss'),
+          ),
+          if (broadcast.actionLabel != null && broadcast.actionLabel!.isNotEmpty)
+            ElevatedButton(
+              onPressed: () async {
+                ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+                await logBroadcastClick(broadcast.id);
+                if (broadcast.actionUrl != null && broadcast.actionUrl!.isNotEmpty) {
+                  final uri = Uri.parse(broadcast.actionUrl!);
+                  if (await canLaunchUrl(uri)) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Text(broadcast.actionLabel!),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showFullHeroDialog(
+    BuildContext context,
+    SystemBroadcast broadcast,
+    AppThemeColors colors,
+    bool isDark,
+    IconData typeIcon,
+    Color typeColor,
+  ) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.9,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? colors.surfaceContainerLowest : Colors.white,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 70,
+                height: 70,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [typeColor, typeColor.withValues(alpha: 0.7)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(typeIcon, color: Colors.white, size: 36),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                broadcast.title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: typeColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  broadcast.type.toUpperCase(),
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: typeColor),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                broadcast.body,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: isDark ? Colors.grey[300] : Colors.grey[800],
+                ),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await logBroadcastClick(broadcast.id);
+                    if (broadcast.actionUrl != null && broadcast.actionUrl!.isNotEmpty) {
+                      final uri = Uri.parse(broadcast.actionUrl!);
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      }
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: Text(
+                    broadcast.actionLabel ?? 'Got It',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  logBroadcastDismiss(broadcast.id);
+                },
+                child: const Text('Dismiss'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showBottomSheetModal(
+    BuildContext context,
+    SystemBroadcast broadcast,
+    AppThemeColors colors,
+    bool isDark,
+    IconData typeIcon,
+    Color typeColor,
+  ) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
