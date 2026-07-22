@@ -52,4 +52,19 @@ abstract class BaseDatabaseService {
 
   // Stats
   Future<int> getTrackersCount();
+
+  // Dynamic Goal & Achievement Engine
+  Future<void> setTrackerGoal({
+    required String trackerId,
+    required String? targetFieldId,
+    required String goalMode,
+    required double endGoal,
+    double? startGoal,
+    String activityType = 'general',
+    required int finalTimeDays,
+  });
+  Future<void> deleteTrackerGoal(String trackerId, String? targetFieldId);
+  Future<List<TrackerAchievement>> getTrackerAchievements(String trackerId);
+  Future<List<TrackerAchievement>> evaluateTrackerAchievements(String trackerId, String entryId);
+  Future<int> getCalculatedTrophyCount();
 }

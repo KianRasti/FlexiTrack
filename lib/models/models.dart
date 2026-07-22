@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
+export 'tracker_achievement.dart';
 
 enum TrackerFieldType {
   text,
@@ -210,6 +211,19 @@ class Tracker {
   /// Timestamp of the most recent entry for this tracker (denormalised).
   final DateTime? lastLoggedAt;
 
+  // ── Dynamic Goal & Achievement Engine ──────────────────────────
+  final String? targetFieldId;
+  final String goalMode; // 'log_count', 'accumulated_sum', 'target_value'
+  final double? endGoal;
+  final double? startGoal;
+  final String activityType; // 'general', 'weight', 'muscle', 'finance'
+  final int? finalTimeDays;
+  final int currentStreak;
+  final int maxStreak;
+  final int totalLogs;
+  final DateTime? goalSetAt;
+  final List<TrackerGoal> activeGoals;
+
   Tracker({
     required this.id,
     required this.name,
@@ -230,10 +244,56 @@ class Tracker {
     this.frequencyType = 'daily',
     this.targetLogsPerPeriod = 1,
     this.lastLoggedAt,
+    this.targetFieldId,
+    this.goalMode = 'log_count',
+    this.endGoal,
+    this.startGoal,
+    this.activityType = 'general',
+    this.finalTimeDays,
+    this.currentStreak = 0,
+    this.maxStreak = 0,
+    this.totalLogs = 0,
+    this.goalSetAt,
+    this.activeGoals = const [],
   });
+
+  /// Returns true if this tracker has any active goals configured.
+  bool get hasGoal => activeGoals.isNotEmpty || endGoal != null;
 
   /// Reads from local SQLite map
   factory Tracker.fromMap(Map<String, dynamic> map) {
+    final parsedActiveGoals = map['active_goals'] != null 
+        ? (map['active_goals'] as List).map((g) => TrackerGoal.fromMap(Map<String, dynamic>.from(g))).toList()
+        : <TrackerGoal>[];
+
+    // Fallback: If no tracker_goals were attached, but the tracker row itself has a goal configured
+    if (parsedActiveGoals.isEmpty && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
+      final trackerId = map['id']?.toString() ?? '';
+      final double endVal = (map['end_goal'] as num).toDouble();
+      final double startVal = map['start_goal'] != null ? (map['start_goal'] as num).toDouble() : 0.0;
+      final String? targetField = map['target_field_id']?.toString();
+      final String mode = map['goal_mode']?.toString() ?? 'log_count';
+      final String actType = map['activity_type']?.toString() ?? 'general';
+      final int days = map['final_time_days'] != null ? (map['final_time_days'] as num).toInt() : 30;
+      final DateTime setAt = map['goal_set_at'] != null 
+          ? (DateTime.tryParse(map['goal_set_at'].toString()) ?? DateTime.now()) 
+          : DateTime.now();
+
+      parsedActiveGoals.add(TrackerGoal(
+        id: '${trackerId}_fallback',
+        trackerId: trackerId,
+        targetFieldId: targetField,
+        goalMode: mode,
+        endGoal: endVal,
+        startGoal: startVal,
+        activityType: actType,
+        finalTimeDays: days,
+        goalSetAt: setAt,
+      ));
+    }
+
+    final TrackerGoal? primaryGoal = parsedActiveGoals.isNotEmpty ? parsedActiveGoals.first : null;
+
     return Tracker(
       id: map['id'],
       name: map['name'] ?? '',
@@ -258,6 +318,25 @@ class Tracker {
       lastLoggedAt: map['last_logged_at'] != null
           ? DateTime.tryParse(map['last_logged_at'])
           : null,
+      targetFieldId: map['target_field_id']?.toString() ?? primaryGoal?.targetFieldId,
+      goalMode: map['goal_mode']?.toString() ?? primaryGoal?.goalMode ?? 'log_count',
+      endGoal: map['end_goal'] != null 
+          ? (map['end_goal'] as num).toDouble() 
+          : primaryGoal?.endGoal,
+      startGoal: map['start_goal'] != null 
+          ? (map['start_goal'] as num).toDouble() 
+          : primaryGoal?.startGoal,
+      activityType: map['activity_type']?.toString() ?? primaryGoal?.activityType ?? 'general',
+      finalTimeDays: map['final_time_days'] != null 
+          ? (map['final_time_days'] as num).toInt() 
+          : primaryGoal?.finalTimeDays,
+      currentStreak: (map['current_streak'] as num?)?.toInt() ?? 0,
+      maxStreak: (map['max_streak'] as num?)?.toInt() ?? 0,
+      totalLogs: (map['total_logs'] as num?)?.toInt() ?? 0,
+      goalSetAt: map['goal_set_at'] != null 
+          ? DateTime.tryParse(map['goal_set_at'].toString()) 
+          : primaryGoal?.goalSetAt,
+      activeGoals: parsedActiveGoals,
     );
   }
 
@@ -341,6 +420,16 @@ class Tracker {
       'frequency_type': frequencyType,
       'target_logs_per_period': targetLogsPerPeriod,
       'last_logged_at': lastLoggedAt?.toIso8601String(),
+      'target_field_id': targetFieldId,
+      'goal_mode': goalMode,
+      'end_goal': endGoal,
+      'start_goal': startGoal,
+      'activity_type': activityType,
+      'final_time_days': finalTimeDays,
+      'current_streak': currentStreak,
+      'max_streak': maxStreak,
+      'total_logs': totalLogs,
+      'goal_set_at': goalSetAt?.toIso8601String(),
     };
   }
 
@@ -372,6 +461,15 @@ class Tracker {
       'notification_type': notificationType,
       'scheduled_time': scheduledTime,
       'custom_msg_text': customMsgText,
+      'target_field_id': targetFieldId,
+      'goal_mode': goalMode,
+      'end_goal': endGoal,
+      'start_goal': startGoal,
+      'activity_type': activityType,
+      'final_time_days': finalTimeDays,
+      'current_streak': currentStreak,
+      'max_streak': maxStreak,
+      'total_logs': totalLogs,
     };
   }
 
@@ -395,6 +493,17 @@ class Tracker {
     String? frequencyType,
     int? targetLogsPerPeriod,
     DateTime? lastLoggedAt,
+    String? targetFieldId,
+    String? goalMode,
+    double? endGoal,
+    double? startGoal,
+    String? activityType,
+    int? finalTimeDays,
+    int? currentStreak,
+    int? maxStreak,
+    int? totalLogs,
+    DateTime? goalSetAt,
+    List<TrackerGoal>? activeGoals,
   }) {
     return Tracker(
       id: id ?? this.id,
@@ -416,6 +525,17 @@ class Tracker {
       frequencyType: frequencyType ?? this.frequencyType,
       targetLogsPerPeriod: targetLogsPerPeriod ?? this.targetLogsPerPeriod,
       lastLoggedAt: lastLoggedAt ?? this.lastLoggedAt,
+      targetFieldId: targetFieldId ?? this.targetFieldId,
+      goalMode: goalMode ?? this.goalMode,
+      endGoal: endGoal ?? this.endGoal,
+      startGoal: startGoal ?? this.startGoal,
+      activityType: activityType ?? this.activityType,
+      finalTimeDays: finalTimeDays ?? this.finalTimeDays,
+      currentStreak: currentStreak ?? this.currentStreak,
+      maxStreak: maxStreak ?? this.maxStreak,
+      totalLogs: totalLogs ?? this.totalLogs,
+      goalSetAt: goalSetAt ?? this.goalSetAt,
+      activeGoals: activeGoals ?? this.activeGoals,
     );
   }
 
@@ -431,6 +551,38 @@ class Tracker {
 
     final String? rawCatId = map['category_id']?.toString();
     final bool validCatId = _isValidUuid(rawCatId);
+
+    final parsedActiveGoals = map['active_goals'] != null 
+        ? (map['active_goals'] as List).map((g) => TrackerGoal.fromCloudMap(g)).toList()
+        : <TrackerGoal>[];
+
+    // Fallback: If no active_goals array in cloud map, but end_goal is present on cloud tracker row
+    if (parsedActiveGoals.isEmpty && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
+      final trackerId = (map['id'] ?? const Uuid().v4()).toString();
+      final double endVal = (map['end_goal'] as num).toDouble();
+      final double startVal = map['start_goal'] != null ? (map['start_goal'] as num).toDouble() : 0.0;
+      final String? targetField = map['target_field_id']?.toString();
+      final String mode = map['goal_mode']?.toString() ?? 'log_count';
+      final String actType = map['activity_type']?.toString() ?? 'general';
+      final int days = map['final_time_days'] != null ? (map['final_time_days'] as num).toInt() : 30;
+      final DateTime setAt = map['goal_set_at'] != null 
+          ? (DateTime.tryParse(map['goal_set_at'].toString()) ?? DateTime.now()) 
+          : DateTime.now();
+
+      parsedActiveGoals.add(TrackerGoal(
+        id: '${trackerId}_fallback',
+        trackerId: trackerId,
+        targetFieldId: targetField,
+        goalMode: mode,
+        endGoal: endVal,
+        startGoal: startVal,
+        activityType: actType,
+        finalTimeDays: days,
+        goalSetAt: setAt,
+      ));
+    }
+
+    final TrackerGoal? primaryGoal = parsedActiveGoals.isNotEmpty ? parsedActiveGoals.first : null;
 
     return Tracker(
       id: (map['id'] ?? const Uuid().v4()).toString(),
@@ -453,6 +605,25 @@ class Tracker {
       lastLoggedAt: map['last_logged_at'] != null
           ? DateTime.tryParse(map['last_logged_at'].toString())
           : null,
+      targetFieldId: map['target_field_id']?.toString() ?? primaryGoal?.targetFieldId,
+      goalMode: map['goal_mode']?.toString() ?? primaryGoal?.goalMode ?? 'log_count',
+      endGoal: map['end_goal'] != null 
+          ? (map['end_goal'] as num).toDouble() 
+          : primaryGoal?.endGoal,
+      startGoal: map['start_goal'] != null 
+          ? (map['start_goal'] as num).toDouble() 
+          : primaryGoal?.startGoal,
+      activityType: map['activity_type']?.toString() ?? primaryGoal?.activityType ?? 'general',
+      finalTimeDays: map['final_time_days'] != null 
+          ? (map['final_time_days'] as num).toInt() 
+          : primaryGoal?.finalTimeDays,
+      currentStreak: (map['current_streak'] as num?)?.toInt() ?? 0,
+      maxStreak: (map['max_streak'] as num?)?.toInt() ?? 0,
+      totalLogs: (map['total_logs'] as num?)?.toInt() ?? 0,
+      goalSetAt: map['goal_set_at'] != null 
+          ? DateTime.tryParse(map['goal_set_at'].toString()) 
+          : primaryGoal?.goalSetAt,
+      activeGoals: parsedActiveGoals,
     );
   }
 }
@@ -563,5 +734,65 @@ class TrackerAnalysis {
       'analysis_data': analysisData,
       'created_at': createdAt.toIso8601String(),
     };
+  }
+}
+
+class TrackerGoal {
+  final String id;
+  final String trackerId;
+  final String? targetFieldId; // null represents log consistency goal
+  final String goalMode; // 'log_count', 'accumulated_sum', 'target_value'
+  final double endGoal;
+  final double startGoal;
+  final String activityType; // 'general', 'weight', 'muscle', 'finance'
+  final int finalTimeDays;
+  final DateTime goalSetAt;
+
+  TrackerGoal({
+    required this.id,
+    required this.trackerId,
+    this.targetFieldId,
+    required this.goalMode,
+    required this.endGoal,
+    this.startGoal = 0.0,
+    this.activityType = 'general',
+    required this.finalTimeDays,
+    required this.goalSetAt,
+  });
+
+  factory TrackerGoal.fromMap(Map<String, dynamic> map) {
+    return TrackerGoal(
+      id: map['id'].toString(),
+      trackerId: map['tracker_id'].toString(),
+      targetFieldId: map['target_field_id']?.toString(),
+      goalMode: map['goal_mode']?.toString() ?? 'log_count',
+      endGoal: (map['end_goal'] as num).toDouble(),
+      startGoal: map['start_goal'] != null ? (map['start_goal'] as num).toDouble() : 0.0,
+      activityType: map['activity_type']?.toString() ?? 'general',
+      finalTimeDays: (map['final_time_days'] as num).toInt(),
+      goalSetAt: DateTime.parse(map['goal_set_at'] ?? DateTime.now().toIso8601String()),
+    );
+  }
+
+  factory TrackerGoal.fromCloudMap(Map<String, dynamic> map) {
+    return TrackerGoal.fromMap(map);
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'tracker_id': trackerId,
+      'target_field_id': targetFieldId,
+      'goal_mode': goalMode,
+      'end_goal': endGoal,
+      'start_goal': startGoal,
+      'activity_type': activityType,
+      'final_time_days': finalTimeDays,
+      'goal_set_at': goalSetAt.toIso8601String(),
+    };
+  }
+
+  Map<String, dynamic> toCloudMap(String userId) {
+    return toMap()..addAll({'user_id': userId});
   }
 }

@@ -1,99 +1,92 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/app_state.dart';
 import 'sakura_background.dart';
+import '../screens/tracker_view_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/create_tracker_screen.dart';
+import '../utils/theme.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GamifiedProgressCard
-//
-// Shows daily Focus progress ring + weekly progress bar.
-// Includes a help button to explain Focus vs Flex rewarding rules.
-// ─────────────────────────────────────────────────────────────────────────────
-class GamifiedProgressCard extends StatelessWidget {
+class GamifiedProgressCard extends StatefulWidget {
   const GamifiedProgressCard({Key? key}) : super(key: key);
+
+  @override
+  State<GamifiedProgressCard> createState() => _GamifiedProgressCardState();
+}
+
+class _GamifiedProgressCardState extends State<GamifiedProgressCard> {
+  bool _isExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCollapsedState();
+  }
+
+  Future<void> _loadCollapsedState() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _isExpanded = prefs.getBool('quest_analytics_expanded') ?? false;
+    });
+  }
+
+  Future<void> _toggleExpanded() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _isExpanded = !_isExpanded;
+      prefs.setBool('quest_analytics_expanded', _isExpanded);
+    });
+  }
+
+  String _getPrestigeTier(int trophies) {
+    if (trophies < 10) return 'Casual Tier';
+    if (trophies < 26) return 'Bronze Tier 🛡️';
+    if (trophies < 56) return 'Silver Tier ⚔️';
+    if (trophies < 100) return 'Gold Tier 🏆';
+    return 'Elite Tier 🌌';
+  }
 
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
 
-    final dailyCompleted = appState.dailyFocusCompleted;
-    final dailyTotal = appState.dailyFocusTotal;
-    final dailyProgress = appState.dailyProgress;
+    final activeGoals = appState.trackers.where((t) => t.hasGoal).toList();
+    final achievements = appState.activeQuestsAchievements;
 
-    final weeklyLogged = appState.weeklyFocusLogged;
-    final weeklyTarget = appState.weeklyFocusTarget;
-    final weeklyProgress = appState.weeklyProgress;
+    final int achievedTrophies = achievements
+        .where((a) => a.isUnlocked)
+        .fold(0, (sum, a) => sum + a.trophyReward);
+    final int totalTrophies = achievements
+        .fold(0, (sum, a) => sum + a.trophyReward);
 
-    // No Focus trackers at all — show a gentle nudge
-    if (dailyTotal == 0) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E2E) : const Color(0xFFF8F8FC),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.star_outline_rounded, color: Colors.amber.shade400, size: 28),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'No Focus Trackers Set',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Tap ★ on any tracker card to make it a Focus tracker and start tracking your daily progress.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final double progressPercent = totalTrophies > 0 
+        ? (achievedTrophies / totalTrophies).clamp(0.0, 1.0)
+        : 0.0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            isDark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFBF0),
-            isDark ? const Color(0xFF16213E) : const Color(0xFFFFF8E7),
+            isDark ? const Color(0xFF1E1E2E) : const Color(0xFFFFFDF5),
+            isDark ? const Color(0xFF161622) : const Color(0xFFFFF9E6),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: Colors.amber.withValues(alpha: 0.35),
+          color: Colors.amber.withValues(alpha: isDark ? 0.3 : 0.5),
           width: 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.amber.withValues(alpha: isDark ? 0.08 : 0.12),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.amber.withValues(alpha: isDark ? 0.05 : 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -101,168 +94,269 @@ class GamifiedProgressCard extends StatelessWidget {
         isEnabled: appState.activeTheme == 'blossom',
         flowerColor: Colors.amber,
         stamenColor: Colors.orange,
-        child: Stack(
-          children: [
-            // Help Icon Button in top-right
-            Positioned(
-              right: 0,
-              top: 0,
-              child: GestureDetector(
-                onTap: () => _showRewardInfoBottomSheet(context, isDark),
-                child: Icon(
-                  Icons.help_outline_rounded,
-                  size: 18,
-                  color: isDark ? Colors.amber[200] : Colors.amber[700],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8.0),
-              child: Row(
-                children: [
-                  // ── Daily Ring ──────────────────────────────────────────────
-                  SizedBox(
-                    width: 90,
-                    height: 90,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CustomPaint(
-                          size: const Size(90, 90),
-                          painter: _ProgressRingPainter(
-                            progress: dailyProgress,
-                            isDark: isDark,
-                          ),
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header Toggle Row
+              InkWell(
+                onTap: _toggleExpanded,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      ShaderMask(
+                        shaderCallback: (bounds) => const LinearGradient(
+                          colors: [Colors.amber, Colors.orangeAccent],
+                        ).createShader(bounds),
+                        child: const Icon(
+                          Icons.emoji_events_rounded,
+                          size: 28,
+                          color: Colors.white,
                         ),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${(dailyProgress * 100).round()}%',
+                              'Trophy Achievements & Analytics',
                               style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.amber[300] : Colors.amber[700],
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: isDark ? Colors.white : Colors.black87,
                               ),
                             ),
+                            const SizedBox(height: 2),
                             Text(
-                              'Daily',
+                              activeGoals.isEmpty
+                                  ? 'No Active Goals'
+                                  : '🏆 $achievedTrophies / $totalTrophies Trophies  ·  🎯 ${activeGoals.length} Goals',
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 12,
                                 color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w600,
-                                letterSpacing: 0.5,
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                      Icon(
+                        _isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                        color: isDark ? Colors.amber[300] : Colors.amber[800],
+                      ),
+                    ],
                   ),
-
-                  const SizedBox(width: 20),
-
-                  // ── Stats Column ────────────────────────────────────────────
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Daily label
-                        Row(
-                          children: [
-                            Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade500),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Focus Today',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.grey[300] : Colors.grey[700],
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '$dailyCompleted / $dailyTotal',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: dailyProgress >= 1.0
-                                    ? Colors.green
-                                    : (isDark ? Colors.amber[300] : Colors.amber[700]),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        // Daily mini-bar
-                        LinearProgressIndicator(
-                          value: dailyProgress.clamp(0.0, 1.0),
-                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            dailyProgress >= 1.0 ? Colors.green : Colors.amber.shade500,
-                          ),
-                          minHeight: 6,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-
-                        const SizedBox(height: 14),
-
-                        // Weekly label
-                        Row(
-                          children: [
-                            Icon(Icons.calendar_view_week_rounded,
-                                size: 14,
-                                color: isDark ? Colors.blue[300] : Colors.blue[600]),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Focus This Week',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.grey[300] : Colors.grey[700],
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '$weeklyLogged / $weeklyTarget',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: weeklyProgress >= 1.0
-                                    ? Colors.green
-                                    : (isDark ? Colors.blue[300] : Colors.blue[600]),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        // Weekly bar
-                        LinearProgressIndicator(
-                          value: weeklyProgress.clamp(0.0, 1.0),
-                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            weeklyProgress >= 1.0
-                                ? Colors.green
-                                : (isDark ? Colors.blue.shade400 : Colors.blue.shade500),
-                          ),
-                          minHeight: 6,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
+
+              // Expanded Details Dashboard
+              if (_isExpanded) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1),
+                ),
+
+                // Trophy Progress Bar
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _getPrestigeTier(achievedTrophies),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.amber[300] : Colors.amber[800],
+                      ),
+                    ),
+                    Text(
+                      totalTrophies > 0
+                          ? '${(progressPercent * 100).round()}% Completed'
+                          : '0% Goal Progress',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: progressPercent,
+                    minHeight: 8,
+                    backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      progressPercent >= 1.0 ? Colors.green : Colors.amber,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Earned $achievedTrophies out of $totalTrophies available trophies in active goal timelines.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // Active Goals Dashboard
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'ACTIVE GOALS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: colors.primary,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => _showRewardInfoBottomSheet(context, appState, isDark),
+                      child: Row(
+                        children: [
+                          Icon(Icons.help_outline_rounded, size: 14, color: colors.primary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Goal Rules',
+                            style: TextStyle(fontSize: 11, color: colors.primary, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                if (activeGoals.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.grey[900]!.withValues(alpha: 0.5) : Colors.grey[100]!,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(Icons.auto_awesome, size: 28, color: Colors.amber.withValues(alpha: 0.5)),
+                        const SizedBox(height: 8),
+                        Text(
+                          'No Active Goals',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[300] : Colors.grey[700],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Tap the trophy icon on any tracker to set a Goal and start earning Trophies!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.grey[500] : Colors.grey[600],
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
+                    children: activeGoals.expand((tracker) {
+                      return tracker.activeGoals.map((goal) {
+                        final elapsed = DateTime.now().difference(tracker.createdAt).inDays;
+                        final remaining = (goal.finalTimeDays - elapsed).clamp(0, goal.finalTimeDays);
+
+                        return FutureBuilder<QuestProgressInfo>(
+                          future: appState.getQuestProgressInfo(goal),
+                          builder: (context, snapshot) {
+                            final info = snapshot.data;
+                            final double goalRatio = info?.progressRatio ?? 0.0;
+                            final String valueLabel = info?.currentValueLabel ?? 'Loading progress...';
+
+                          return Card(
+                            elevation: 0,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.02),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            child: InkWell(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => TrackerViewScreen(tracker: tracker),
+                                  ),
+                                );
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          tracker.name,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                        ),
+                                        Text(
+                                          remaining > 0 ? '$remaining days left' : 'Goal ended',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: remaining > 0 ? Colors.green : Colors.grey,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: LinearProgressIndicator(
+                                        value: goalRatio,
+                                        minHeight: 5,
+                                        backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                                        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      valueLabel,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    }).toList();
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  void _showRewardInfoBottomSheet(BuildContext context, bool isDark) {
+  void _showRewardInfoBottomSheet(BuildContext context, AppState appState, bool isDark) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -271,7 +365,6 @@ class GamifiedProgressCard extends StatelessWidget {
       ),
       backgroundColor: isDark ? const Color(0xFF151922) : Colors.white,
       builder: (ctx) {
-        final appState = Provider.of<AppState>(context, listen: false);
         return SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -295,7 +388,7 @@ class GamifiedProgressCard extends StatelessWidget {
                     const Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
                     const SizedBox(width: 8),
                     Text(
-                      'Rewarding Program Rules',
+                      'Goal Milestone Rules',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -306,7 +399,7 @@ class GamifiedProgressCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Complete tasks and build streaks to earn gold coins. Spend your coins on locked cosmetics in the Avatar Shop!',
+                  'Set a personal target and timeline for any tracker to unlock milestones. Achieve these milestones in time to win coins and exclusive trophies!',
                   style: TextStyle(
                     fontSize: 13.5,
                     color: isDark ? Colors.grey[350] : Colors.grey[700],
@@ -314,53 +407,58 @@ class GamifiedProgressCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                
-                // 1. Focus Log Completion
+
                 _buildRuleRow(
-                  icon: Icons.star_rounded,
+                  icon: Icons.emoji_events_rounded,
                   iconColor: Colors.amber,
-                  title: 'Focus Logs (Scaled)',
+                  title: 'Goal Milestones (Bronze, Silver, Gold)',
                   description:
-                      'First daily log of each Focus tracker awards 🪙 ${2 + appState.focusTrackers.length} coins (scaled based on active Focus trackers).',
+                      'Unlock milestones at 35% (Bronze), 70% (Silver), and 100% (Gold) of your Goal target. Each milestone awards 1 specific Trophy.',
                   isDark: isDark,
                 ),
                 const SizedBox(height: 14),
 
-                // 2. Daily Focus Jackpot
-                _buildRuleRow(
-                  icon: Icons.flash_on_rounded,
-                  iconColor: Colors.orange,
-                  title: 'Daily Focus Jackpot',
-                  description:
-                      'Log 100% of your daily Focus trackers to win the Daily Jackpot of 🪙 ${10 + appState.focusTrackers.length * 3} coins once a day!',
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 14),
-
-                // 3. Weekly Focus Milestone
                 _buildRuleRow(
                   icon: Icons.calendar_today_rounded,
-                  iconColor: Colors.blueAccent,
-                  title: 'Weekly Focus Milestone',
+                  iconColor: Colors.orange,
+                  title: 'Weekly Consistency Trophies',
                   description:
-                      'Complete 100% of your weekly Focus targets to win the massive Weekly Jackpot of 🪙 ${50 + appState.focusTrackers.length * 15} coins!',
+                      'Earn 1 Weekly Consistency Trophy for each complete 7-day daily log streak in real-time.',
                   isDark: isDark,
                 ),
                 const SizedBox(height: 14),
 
-                // 4. Flex Trackers
                 _buildRuleRow(
-                  icon: Icons.star_border_rounded,
-                  iconColor: isDark ? Colors.grey[400]! : Colors.grey[600]!,
-                  title: 'Flex Trackers (Optional)',
+                  icon: Icons.construction_rounded,
+                  iconColor: Colors.teal,
+                  title: 'Tracker Builder Trophies',
                   description:
-                      'Optional logs that award +1 coin instantly (up to 5 coins/day). Missing Flex trackers never breaks streaks or targets.',
+                      'Earn 1 Tracker Builder Trophy instantly when you create a new tracker to start logging your habits.',
                   isDark: isDark,
                 ),
-                
+                const SizedBox(height: 14),
+
+                _buildRuleRow(
+                  icon: Icons.lock_outline_rounded,
+                  iconColor: Colors.blueAccent,
+                  title: 'Anti-Farming Safeguard',
+                  description:
+                      'To prevent exploit farming, Goals must have a timeline of at least 7 days and expect at least 10 entries to yield Trophies.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 14),
+
+                _buildRuleRow(
+                  icon: Icons.shopping_bag_outlined,
+                  iconColor: Colors.purple,
+                  title: 'Avatar Shop Cosmetics',
+                  description:
+                      'Spend your hard-earned milestone coins to customize and equip unique profile pictures and avatar borders!',
+                  isDark: isDark,
+                ),
+
                 const SizedBox(height: 28),
 
-                // Call to Actions
                 Row(
                   children: [
                     Expanded(
@@ -373,7 +471,7 @@ class GamifiedProgressCard extends StatelessWidget {
                           );
                         },
                         icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                        label: const Text('Add Focus ★'),
+                        label: const Text('Add Tracker'),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           side: BorderSide(color: Colors.amber.shade600),
@@ -476,57 +574,4 @@ class GamifiedProgressCard extends StatelessWidget {
       ],
     );
   }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _ProgressRingPainter
-//
-// Draws a background track + a gradient arc that sweeps from top (12 o'clock).
-// ─────────────────────────────────────────────────────────────────────────────
-class _ProgressRingPainter extends CustomPainter {
-  final double progress;
-  final bool isDark;
-
-  _ProgressRingPainter({required this.progress, required this.isDark});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.width / 2) - 8;
-    const strokeWidth = 8.0;
-    const startAngle = -pi / 2; // start at 12 o'clock
-
-    // Track (background circle)
-    final trackPaint = Paint()
-      ..color = isDark ? Colors.grey[800]! : Colors.grey[200]!
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawCircle(center, radius, trackPaint);
-
-    if (progress <= 0) return;
-
-    // Arc — use a shader for a gradient look
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    final sweepAngle = 2 * pi * progress.clamp(0.0, 1.0);
-
-    final arcPaint = Paint()
-      ..shader = SweepGradient(
-        startAngle: startAngle,
-        endAngle: startAngle + sweepAngle,
-        colors: progress >= 1.0
-            ? [Colors.green.shade400, Colors.green.shade600]
-            : [Colors.amber.shade300, Colors.amber.shade600],
-      ).createShader(rect)
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(rect, startAngle, sweepAngle, false, arcPaint);
-  }
-
-  @override
-  bool shouldRepaint(_ProgressRingPainter old) =>
-      old.progress != progress || old.isDark != isDark;
 }

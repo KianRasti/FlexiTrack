@@ -16,11 +16,9 @@ class MonetizationService {
   static const int maxFreeAnalysesPerMonth = 5;
 
   bool _isPro = false;
-  int _freeAnalysesUsed = 0;
 
   void updateProStatus(bool isPro, int freeAnalysesUsed) {
     _isPro = isPro;
-    _freeAnalysesUsed = freeAnalysesUsed;
   }
 
   Future<bool> canAccessFeature(MonetizationFeature feature, {Map<String, dynamic>? context}) async {
@@ -28,11 +26,10 @@ class MonetizationService {
 
     switch (feature) {
       case MonetizationFeature.createTracker:
-        final currentCount = await trackersCount;
-        return currentCount < maxFreeTrackers;
+        return true;
       
       case MonetizationFeature.aiAnalysis:
-        return _freeAnalysesUsed < maxFreeAnalysesPerMonth;
+        return true;
       
       case MonetizationFeature.customNotification:
         // Custom notifications might be a pro-only feature
@@ -49,9 +46,9 @@ class MonetizationService {
     
     switch (feature) {
       case MonetizationFeature.createTracker:
-        return currentCount >= (maxFreeTrackers + bonusTrackers);
+        return false;
       case MonetizationFeature.aiAnalysis:
-        return _freeAnalysesUsed >= maxFreeAnalysesPerMonth;
+        return false;
       default:
         return true;
     }

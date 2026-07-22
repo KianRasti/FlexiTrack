@@ -10,6 +10,7 @@ import '../providers/app_state.dart';
 import '../services/database_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
+import '../widgets/goal_configure_sheet.dart';
 import 'notification_builder_screen.dart';
 import 'log_history_screen.dart';
 import '../utils/error_mapper.dart';
@@ -33,7 +34,6 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   DateTime _entryDate = DateTime.now(); // Custom entry date
 
   // For charts
-  bool _showChart = true;
   String _chartType = 'line';
   String _chartGrouping = 'daily';
   List<String> _selectedChartFields = [];
@@ -158,6 +158,17 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
   Future<void> _fetchData() async {
     final appState = Provider.of<AppState>(context, listen: false);
+    
+    final refreshedTracker = await DatabaseService.instance.getTracker(_tracker.id);
+    if (refreshedTracker != null) {
+      _tracker = refreshedTracker;
+    } else {
+      final idx = appState.trackers.indexWhere((t) => t.id == _tracker.id);
+      if (idx != -1) {
+        _tracker = appState.trackers[idx];
+      }
+    }
+
     final allEntries = await appState.getEntries(_tracker.id);
 
     setState(() {
@@ -425,6 +436,8 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   Future<void> _handleSubmit() async {
     setState(() => _submitting = true);
     try {
+      final colors = Theme.of(context).extension<AppThemeColors>()!;
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       final appState = Provider.of<AppState>(context, listen: false);
 
       // 1. Process Advanced Fields (Photo Uploads & Duration)
@@ -464,7 +477,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         }
       }
 
-      await appState.logDailyEntry(
+      final newlyUnlocked = await appState.logDailyEntry(
         _tracker.id,
         processedData,
         entryDate: _entryDate,
@@ -473,6 +486,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       _formData.clear();
       setState(() => _entryDate = DateTime.now()); // Reset date after save
       await _fetchData();
+
+      if (newlyUnlocked.isNotEmpty && mounted) {
+        _showAchievementUnlockedDialog(context, newlyUnlocked, colors, isDark);
+      }
 
       // Scheduled notifications via NotificationService.syncTrackerNotifications
       // handle reminders automatically — no manual trigger needed on entry save.
@@ -1230,6 +1247,8 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _buildGoalSection(colors, isDark),
+          const SizedBox(height: 16),
           // Basic Chart Placeholder or Implementation
           if (_entries.isNotEmpty && plottableFields.isNotEmpty) ...[
             Container(
@@ -1802,8 +1821,645 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
               ),
               elevation: 4,
             ),
-          ),
+                                          ),
           const SizedBox(height: 48),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGoalSection(AppThemeColors colors, bool isDark) {
+    final activeGoals = _tracker.activeGoals;
+
+    if (activeGoals.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              colors.primary.withValues(alpha: 0.1),
+              colors.primary.withValues(alpha: 0.05),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: colors.primary.withValues(alpha: 0.2), width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ShaderMask(
+                  shaderCallback: (bounds) => const LinearGradient(
+                    colors: [Colors.amber, Colors.orangeAccent],
+                  ).createShader(bounds),
+                  child: const Icon(
+                    Icons.emoji_events_rounded,
+                    size: 32,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Set a Goal',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Set a personal target and timeline to generate your dynamic path to achievement. Earn bonus coins and exclusive prestige trophies as you progress.',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.grey[400] : Colors.grey[700],
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
+                icon: const Icon(Icons.add_road_rounded, size: 18),
+                label: const Text('Set a Goal'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '🎯 ACTIVE GOALS (${activeGoals.length})',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: colors.primary,
+                letterSpacing: 1.1,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+              label: const Text('Add Goal', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...activeGoals.map((goal) {
+          return FutureBuilder<QuestProgressInfo>(
+            future: Provider.of<AppState>(context, listen: false).getQuestProgressInfo(goal),
+            builder: (context, snapshot) {
+              final info = snapshot.data;
+              final progress = info?.progressRatio ?? 0.0;
+              final percent = (progress * 100).toStringAsFixed(0);
+              final progressLabel = info?.currentValueLabel ?? 'Loading progress...';
+
+              String targetLabel = 'Logging Consistency';
+              if (goal.targetFieldId != null) {
+                try {
+                  final field = _tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
+                  targetLabel = field.label;
+                } catch (_) {}
+              }
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
+                    width: 1,
+                  ),
+                  boxShadow: isDark ? [] : colors.ambientShadow,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    _getGoalTierNameForGoal(goal),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                targetLabel,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => _showTrophiesBottomSheet(context, colors, isDark),
+                          icon: const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 20),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Progress: $percent%',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                        ),
+                        Text(
+                          progressLabel,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.local_fire_department_rounded, color: Colors.orange, size: 16),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Streak: ${_tracker.currentStreak}d',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                          onPressed: () async {
+                            final appState = Provider.of<AppState>(context, listen: false);
+                            await appState.deleteTrackerGoal(_tracker.id, goal.targetFieldId);
+                            await _fetchData();
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        }),
+      ],
+    );
+  }
+
+  String _getGoalTierNameForGoal(TrackerGoal goal) {
+    final days = goal.finalTimeDays;
+    final endGoal = goal.endGoal;
+    final int expectedLogs = (goal.targetFieldId == null || goal.goalMode == 'log_count') ? endGoal.toInt() : days;
+
+    if (days < 7 || expectedLogs < 10) {
+      return 'Casual Goal (No Trophies)';
+    } else if (days <= 14 || expectedLogs <= 20) {
+      return 'Bronze Goal (Trophy Eligible)';
+    } else if (days <= 30 || expectedLogs <= 50) {
+      return 'Silver Goal (Trophy Eligible)';
+    } else if (days <= 90 || expectedLogs <= 150) {
+      return 'Gold Goal (Trophy Eligible)';
+    } else {
+      return 'Elite Goal (Trophy Eligible)';
+    }
+  }
+
+  void _showConfigureGoalSheet(BuildContext context, AppThemeColors colors, bool isDark) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return GoalConfigureSheet(
+          tracker: _tracker,
+          colors: colors,
+          isDark: isDark,
+          onConfirm: (goalVal, startGoalVal, activityTypeVal, daysVal, selectedFieldId, goalMode) async {
+            try {
+              final appState = Provider.of<AppState>(context, listen: false);
+              await appState.setTrackerGoal(
+                _tracker.id,
+                selectedFieldId,
+                goalMode,
+                goalVal,
+                startGoalVal,
+                activityTypeVal,
+                daysVal,
+              );
+              await _fetchData();
+              if (mounted) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Goal set successfully! 🏆')),
+                );
+              }
+            } catch (e) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Failed to set goal: $e')),
+                );
+              }
+              rethrow;
+            }
+          },
+        );
+      },
+    );
+  }
+
+  void _showTrophiesBottomSheet(BuildContext context, AppThemeColors colors, bool isDark) {
+    // Fetch initial list
+    Provider.of<AppState>(context, listen: false).fetchTrackerAchievements(_tracker.id);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Consumer<AppState>(
+          builder: (context, appState, child) {
+            final achievements = appState.trackerAchievements;
+            final unlockedCount = achievements.where((a) => a.isUnlocked).length;
+            final progressPercent = achievements.isEmpty
+                ? 0.0
+                : (unlockedCount / achievements.length);
+
+            // Compute current metrics values to show progress
+            double sumVal = 0.0;
+            if (_tracker.targetFieldId != null) {
+              for (var entry in _entries) {
+                sumVal += double.tryParse(entry.values[_tracker.targetFieldId]?.toString() ?? '') ?? 0.0;
+              }
+            }
+            final latestVal = _entries.isNotEmpty
+                ? (double.tryParse(_entries.first.values[_tracker.targetFieldId]?.toString() ?? '') ?? 0.0)
+                : 0.0;
+
+            final streaksList = achievements.where((a) => a.conditionType == 'streak').toList();
+            final journeyList = achievements.where((a) => a.conditionType != 'streak').toList();
+
+            return Container(
+              height: MediaQuery.of(context).size.height * 0.75,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.grey[700] : Colors.grey[300],
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Trophies & Milestones',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 16),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$unlockedCount / ${achievements.length} Unlocked',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.amber),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Overall Achievements completion
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: LinearProgressIndicator(
+                      value: progressPercent,
+                      minHeight: 8,
+                      backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        if (streaksList.isNotEmpty) ...[
+                          const Text('Consistency Badges', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          const SizedBox(height: 8),
+                          ...streaksList.map((ach) => _buildAchievementRow(ach, _tracker.currentStreak.toDouble(), colors, isDark)),
+                          const SizedBox(height: 20),
+                        ],
+                        if (journeyList.isNotEmpty) ...[
+                          const Text('Milestone Journey', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          const SizedBox(height: 8),
+                          ...journeyList.map((ach) {
+                            double cur = _tracker.totalLogs.toDouble();
+                            if (ach.conditionType == 'accumulated_sum') cur = sumVal;
+                            if (ach.conditionType == 'target_value') cur = latestVal;
+                            return _buildAchievementRow(ach, cur, colors, isDark);
+                          }),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildAchievementRow(TrackerAchievement ach, double currentValue, AppThemeColors colors, bool isDark) {
+    final progressVal = (currentValue / ach.targetValue).clamp(0.0, 1.0);
+    
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 300),
+        opacity: ach.isUnlocked ? 1.0 : 0.5,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: ach.isUnlocked
+                ? Colors.amber.withValues(alpha: 0.05)
+                : (isDark ? Colors.grey[900] : Colors.grey[100]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: ach.isUnlocked
+                  ? Colors.amber.withValues(alpha: 0.3)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: ach.isUnlocked
+                      ? Colors.amber.withValues(alpha: 0.15)
+                      : (isDark ? Colors.grey[800] : Colors.grey[300]),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  ach.isUnlocked
+                      ? Icons.emoji_events_rounded
+                      : Icons.lock_outline_rounded,
+                  color: ach.isUnlocked ? Colors.amber : Colors.grey,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ach.title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      ach.description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Progress indicators if locked
+                    if (!ach.isUnlocked) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Progress: ${(progressVal * 100).toStringAsFixed(0)}%',
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            '${currentValue.toStringAsFixed(currentValue % 1 == 0 ? 0 : 1)}/${ach.targetValue.toStringAsFixed(ach.targetValue % 1 == 0 ? 0 : 1)}',
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: progressVal,
+                          minHeight: 4,
+                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                          valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+
+                    Row(
+                      children: [
+                        const Icon(Icons.monetization_on, color: Colors.amber, size: 14),
+                        const SizedBox(width: 4),
+                        Text(
+                          '+${ach.coinReward}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[300] : Colors.grey[700],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        const Icon(Icons.military_tech_rounded, color: Colors.orange, size: 14),
+                        const SizedBox(width: 4),
+                        Text(
+                          '+${ach.trophyReward} Trophies',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.grey[300] : Colors.grey[700],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAchievementUnlockedDialog(BuildContext context, List<TrackerAchievement> achievements, AppThemeColors colors, bool isDark) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: isDark ? const Color(0xFF1E1E24) : Colors.white,
+        title: Column(
+          children: [
+            const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 50),
+            const SizedBox(height: 8),
+            Text(
+              'Achievement Unlocked!',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: achievements.map((ach) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.15)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            ach.title,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            ach.description,
+                            style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Icon(Icons.monetization_on, color: Colors.amber, size: 12),
+                              const SizedBox(width: 4),
+                              Text('+${ach.coinReward}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              const SizedBox(width: 12),
+                              Icon(
+                                ach.trophyReward > 0 ? Icons.military_tech_rounded : Icons.info_outline_rounded,
+                                color: ach.trophyReward > 0 ? Colors.orange : Colors.grey,
+                                size: 12,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                ach.trophyReward > 0 ? '+${ach.trophyReward} Trophies' : 'Casual Goal (0 Trophies)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: ach.trophyReward > 0 ? null : Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Awesome!'),
+          ),
         ],
       ),
     );

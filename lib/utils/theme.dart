@@ -322,6 +322,18 @@ class AppTheme {
         elevation: 6,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbVisibility: WidgetStateProperty.all(true),
+        trackVisibility: WidgetStateProperty.all(false),
+        thickness: WidgetStateProperty.all(4.0),
+        radius: const Radius.circular(8),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged) || states.contains(WidgetState.hovered)) {
+            return colors.primary.withValues(alpha: 0.85);
+          }
+          return colors.primary.withValues(alpha: 0.45);
+        }),
+      ),
       textTheme: _buildManropeTextTheme(baseTextTheme, colors.onSurface),
       useMaterial3: true,
       extensions: [colors],

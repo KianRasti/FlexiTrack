@@ -59,8 +59,7 @@ class AppState extends ChangeNotifier {
   static int get maxTrackersFree => MonetizationService.maxFreeTrackers;
   
   bool get canCreateTracker {
-    if (isPro) return true;
-    return trackers.length < maxTrackersFree;
+    return true;
   }
   
   // Settings & Telemetry (General State)
@@ -91,59 +90,141 @@ class AppState extends ChangeNotifier {
   /// Current coin balance from the user profile.
   int get userCoins => _profile?.coins ?? 0;
 
-  /// Trackers marked as Focus (starred).
-  List<Tracker> get focusTrackers => trackers.where((t) => t.isCore).toList();
+  /// Current trophy count from the user profile.
+  int get userTrophies => _profile?.trophyCount ?? 0;
 
-  /// Number of Focus trackers whose [frequencyType] is 'daily'.
-  int get dailyFocusTotal {
-    return focusTrackers.where((t) => t.frequencyType == 'daily').length;
+  /// Active Goal Achievements cached globally.
+  List<TrackerAchievement> activeQuestsAchievements = [];
+  List<TrackerAchievement> get activeGoalsAchievements => activeQuestsAchievements;
+
+  Future<void> fetchActiveGoalsAchievements() => fetchActiveQuestsAchievements();
+  Future<GoalProgressInfo> getGoalProgressInfo(TrackerGoal goal) => getQuestProgressInfo(goal);
+
+  /// Fetches achievements for all trackers with active goals in parallel.
+  Future<void> fetchActiveQuestsAchievements() async {
+    try {
+      final activeTrackers = trackers.where((t) => t.hasGoal).toList();
+      final List<TrackerAchievement> allActive = [];
+      for (var t in activeTrackers) {
+        final achs = await _db.getTrackerAchievements(t.id);
+        allActive.addAll(achs);
+      }
+      activeQuestsAchievements = allActive;
+      notifyListeners();
+    } catch (e) {
+      developer.log('Error fetching active quests achievements: $e', name: 'AppState');
+    }
   }
 
-  /// Number of daily Focus trackers that have at least one entry logged today.
-  int get dailyFocusCompleted {
-    final todayStr = _todayString();
-    return focusTrackers.where((t) {
-      if (t.frequencyType != 'daily') return false;
-      return recentEntries.any(
-        (e) => e.trackerId == t.id && e.createdAt.toIso8601String().startsWith(todayStr),
+  /// Calculates the exact goal progress ratio (0.0 to 1.0) and formatted label for a tracker goal.
+  Future<QuestProgressInfo> getQuestProgressInfo(TrackerGoal goal) async {
+    final parentIdx = trackers.indexWhere((t) => t.id == goal.trackerId);
+    if (parentIdx == -1) {
+      return QuestProgressInfo(progressRatio: 0.0, currentValueLabel: '0');
+    }
+    final tracker = trackers[parentIdx];
+    final target = goal.endGoal;
+    
+    if (goal.targetFieldId == null || goal.goalMode == 'log_count') {
+      var entries = await getEntries(tracker.id);
+      entries = entries.where((e) => e.createdAt.isAfter(goal.goalSetAt) || e.createdAt.isAtSameMomentAs(goal.goalSetAt)).toList();
+      final current = goal.startGoal + entries.length;
+      final ratio = (current / target).clamp(0.0, 1.0);
+      return QuestProgressInfo(
+        progressRatio: ratio,
+        currentValueLabel: '${current.toInt()} / ${target.toInt()} logs',
       );
-    }).length;
+    }
+    var entries = await getEntries(tracker.id);
+    entries = entries.where((e) => e.createdAt.isAfter(goal.goalSetAt) || e.createdAt.isAtSameMomentAs(goal.goalSetAt)).toList();
+    
+    String label = '';
+    try {
+      final field = tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
+      label = field.label;
+    } catch (_) {
+      label = 'Metric';
+    }
+
+    final double start = goal.startGoal;
+    final double delta = (target - start).abs();
+    final bool isLosing = target < start;
+
+    // Helper for formatting duration values (seconds) into human-readable strings
+    String formatDurationValue(double secondsDouble) {
+      final seconds = secondsDouble.toInt();
+      if (seconds <= 0) return '0s';
+      if (seconds >= 3600) {
+        final h = seconds ~/ 3600;
+        final m = (seconds % 3600) ~/ 60;
+        return m > 0 ? '${h}h ${m}m' : '${h}h';
+      } else if (seconds >= 60) {
+        final m = seconds ~/ 60;
+        final s = seconds % 60;
+        return s > 0 ? '${m}m ${s}s' : '${m}m';
+      } else {
+        return '${seconds}s';
+      }
+    }
+
+    bool isDuration = false;
+    try {
+      final field = tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
+      isDuration = field.type == TrackerFieldType.duration;
+    } catch (_) {}
+
+    if (goal.goalMode == 'accumulated_sum') {
+      double sum = 0.0;
+      for (var entry in entries) {
+        sum += double.tryParse(entry.values[goal.targetFieldId]?.toString() ?? '') ?? 0.0;
+      }
+      final currentVal = start + sum;
+      double ratio = 0.0;
+      if (delta != 0.0) {
+        ratio = isLosing 
+            ? ((start - currentVal) / delta).clamp(0.0, 1.0)
+            : ((currentVal - start) / delta).clamp(0.0, 1.0);
+      } else {
+        ratio = 1.0;
+      }
+      
+      final formattedVal = isDuration 
+          ? formatDurationValue(currentVal)
+          : (currentVal % 1 == 0 ? currentVal.toInt().toString() : currentVal.toStringAsFixed(1));
+      final formattedTarget = isDuration 
+          ? formatDurationValue(target)
+          : (target % 1 == 0 ? target.toInt().toString() : target.toStringAsFixed(1));
+          
+      return QuestProgressInfo(
+        progressRatio: ratio,
+        currentValueLabel: '$formattedVal / $formattedTarget ($label Total)',
+      );
+    } else {
+      final latestVal = entries.isNotEmpty
+          ? (double.tryParse(entries.first.values[goal.targetFieldId]?.toString() ?? '') ?? 0.0)
+          : start; // default to start if no logs yet
+      double ratio = 0.0;
+      if (delta != 0.0) {
+        ratio = isLosing 
+            ? ((start - latestVal) / delta).clamp(0.0, 1.0)
+            : ((latestVal - start) / delta).clamp(0.0, 1.0);
+      } else {
+        ratio = 1.0;
+      }
+      
+      final formattedVal = isDuration 
+          ? formatDurationValue(latestVal)
+          : (latestVal % 1 == 0 ? latestVal.toInt().toString() : latestVal.toStringAsFixed(1));
+      final formattedTarget = isDuration 
+          ? formatDurationValue(target)
+          : (target % 1 == 0 ? target.toInt().toString() : target.toStringAsFixed(1));
+          
+      return QuestProgressInfo(
+        progressRatio: ratio,
+        currentValueLabel: '$formattedVal / $formattedTarget ($label Latest)',
+      );
+    }
   }
-
-  /// 0.0 – 1.0 daily completion ratio (NaN-safe).
-  double get dailyProgress {
-    if (dailyFocusTotal == 0) return 0.0;
-    return (dailyFocusCompleted / dailyFocusTotal).clamp(0.0, 1.0);
-  }
-
-  /// Total required Focus logs across the active week (Mon–Sun).
-  int get weeklyFocusTarget {
-    if (focusTrackers.isEmpty) return 1; // avoid /0
-    return focusTrackers.fold(0, (sum, t) => sum + t.targetLogsPerPeriod);
-  }
-
-  /// Actual Focus entries logged in the last 7 calendar days.
-  int get weeklyFocusLogged {
-    final cutoff = DateTime.now().subtract(const Duration(days: 7));
-    return recentEntries.where((e) {
-      final isFocus = focusTrackers.any((t) => t.id == e.trackerId);
-      return isFocus && e.createdAt.isAfter(cutoff);
-    }).length;
-  }
-
-  /// 0.0 – 1.0 weekly completion ratio (NaN-safe).
-  double get weeklyProgress {
-    final target = weeklyFocusTarget;
-    if (target <= 0) return 0.0;
-    return (weeklyFocusLogged / target).clamp(0.0, 1.0);
-  }
-
-  static String _todayString() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}';
-  }
-
-
 
   bool canGenerateRoutine(Tracker tracker) {
     if (isPro) return true;
@@ -171,6 +252,65 @@ class AppState extends ChangeNotifier {
   UserProfile? _profile;
   UserProfile? get profile => _profile;
   bool get isAuthenticated => Supabase.instance.client.auth.currentUser != null;
+
+  // ── Dynamic Goal & Achievement State ───────────────────────────
+  List<TrackerAchievement> trackerAchievements = [];
+
+  Future<void> fetchTrackerAchievements(String trackerId) async {
+    try {
+      final list = await _db.getTrackerAchievements(trackerId);
+      trackerAchievements = list;
+      notifyListeners();
+    } catch (e) {
+      developer.log('Error fetching achievements: $e', name: 'AppState');
+    }
+  }
+
+  Future<void> setTrackerGoal(
+    String trackerId,
+    String? targetFieldId,
+    String goalMode,
+    double endGoal,
+    double? startGoal,
+    String activityType,
+    int finalTimeDays,
+  ) async {
+    try {
+      await _db.setTrackerGoal(
+        trackerId: trackerId,
+        targetFieldId: targetFieldId,
+        goalMode: goalMode,
+        endGoal: endGoal,
+        startGoal: startGoal,
+        activityType: activityType,
+        finalTimeDays: finalTimeDays,
+      );
+      
+      // Reload all trackers to sync multi-goal states
+      await fetchData();
+      await fetchTrackerAchievements(trackerId);
+      await fetchActiveQuestsAchievements();
+      await syncTrophyCount();
+      notifyListeners();
+    } catch (e) {
+      developer.log('Error setting goal: $e', name: 'AppState');
+      rethrow;
+    }
+  }
+
+  Future<void> deleteTrackerGoal(String trackerId, String? targetFieldId) async {
+    try {
+      await _db.deleteTrackerGoal(trackerId, targetFieldId);
+      await fetchData();
+      await fetchTrackerAchievements(trackerId);
+      await fetchActiveQuestsAchievements();
+      await syncTrophyCount();
+      notifyListeners();
+    } catch (e) {
+      developer.log('Error deleting goal: $e', name: 'AppState');
+      rethrow;
+    }
+  }
 
   // Settings & Profile (Legacy/Local)
   String _activeTheme = 'system';
@@ -472,12 +612,36 @@ class AppState extends ChangeNotifier {
         }
 
         notifyListeners();
-      } else {
-        developer.log('Profile not found, waiting for DB trigger to finish...', name: 'Auth');
-        // The PostgreSQL trigger should create it instantly via handle_new_user
       }
     } catch (e) {
       developer.log('Fetch profile failed: $e', name: 'Auth');
+    }
+  }
+
+  Future<void> syncTrophyCount() async {
+    try {
+      final total = await _db.getCalculatedTrophyCount();
+      
+      // Update local profile representation
+      if (_profile != null) {
+        _profile = _profile!.copyWith(trophyCount: total);
+      }
+      
+      // Update SharedPreferences cached value
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('cached_trophies', total);
+      
+      // Sync to Supabase cloud if signed in
+      final currentUser = Supabase.instance.client.auth.currentUser;
+      if (currentUser != null && !currentUser.isAnonymous) {
+        await Supabase.instance.client
+            .from('profiles')
+            .update({'trophy_count': total})
+            .eq('id', currentUser.id);
+      }
+      notifyListeners();
+    } catch (e) {
+      developer.log('Failed to sync trophy count: $e', name: 'AppState');
     }
   }
 
@@ -826,6 +990,8 @@ class AppState extends ChangeNotifier {
     overallAnalyses = await _db.getOverallAnalyses();
 
     await deduplicateCategories();
+    await fetchActiveQuestsAchievements();
+    await syncTrophyCount();
 
     isLoading = false;
     notifyListeners();
@@ -896,6 +1062,7 @@ class AppState extends ChangeNotifier {
         trackers.insert(0, dbTracker);
       }
       HapticFeedback.mediumImpact().ignore();
+      await syncTrophyCount();
       notifyListeners();
     } catch (e) {
       trackers.removeWhere((t) => t.id == tracker.id);
@@ -968,28 +1135,64 @@ class AppState extends ChangeNotifier {
     return map;
   }
 
-  /// Priority 5: Safe Append-to-State Pattern
   /// Adds a daily entry and updates the local state immediately for reactivity.
-  Future<void> logDailyEntry(String trackerId, Map<String, dynamic> values, {DateTime? entryDate}) async {
+  Future<List<TrackerAchievement>> logDailyEntry(String trackerId, Map<String, dynamic> values, {DateTime? entryDate}) async {
     try {
       HapticFeedback.lightImpact().ignore();
       final entry = await _db.addEntry(trackerId, values, createdAt: entryDate);
       
-      // Append to the local list immediately for UI reactivity (e.g., Profile Streak)
+      // Append to the local list immediately for UI reactivity
       recentEntries.insert(0, entry);
-      // Keep only last 50 for performance
       if (recentEntries.length > 50) {
         recentEntries = recentEntries.sublist(0, 50);
       }
 
-      // Update last_logged_at on the tracker (denormalised cache)
-      final trackerIdx = trackers.indexWhere((t) => t.id == trackerId);
-      Tracker? tracker;
-      if (trackerIdx != -1) {
-        final updated = trackers[trackerIdx].copyWith(lastLoggedAt: entry.createdAt);
-        trackers[trackerIdx] = updated;
-        tracker = updated;
-        _db.updateTracker(updated).ignore();
+      // Evaluate achievements
+      List<TrackerAchievement> newlyUnlocked = [];
+      try {
+        newlyUnlocked = await _db.evaluateTrackerAchievements(trackerId, entry.id);
+        if (newlyUnlocked.isNotEmpty) {
+          final user = Supabase.instance.client.auth.currentUser;
+          if (user != null) {
+            await fetchUserProfile(user.id);
+          } else {
+            final prefs = await SharedPreferences.getInstance();
+            final localCoins = prefs.getInt('cached_coins') ?? 0;
+            final localTrophies = prefs.getInt('cached_trophies') ?? 0;
+            if (_profile != null) {
+              _profile = UserProfile(
+                id: _profile!.id,
+                email: _profile!.email,
+                displayName: _profile!.displayName,
+                fullName: _profile!.fullName,
+                username: _profile!.username,
+                avatarUrl: _profile!.avatarUrl,
+                streakCount: _profile!.streakCount,
+                lastActiveDate: _profile!.lastActiveDate,
+                isPro: _profile!.isPro,
+                freeAnalysesUsed: _profile!.freeAnalysesUsed,
+                lastAnalysisReset: _profile!.lastAnalysisReset,
+                coins: localCoins,
+                equippedIconId: _profile!.equippedIconId,
+                trophyCount: localTrophies,
+              );
+            }
+          }
+          await fetchTrackerAchievements(trackerId);
+          await fetchActiveQuestsAchievements();
+          await syncTrophyCount();
+        }
+      } catch (e) {
+        developer.log('Error evaluating achievements: $e', name: 'AppState');
+      }
+
+      // Re-fetch tracker from DB to sync streaks/logs count
+      final dbTracker = await _db.getTracker(trackerId);
+      if (dbTracker != null) {
+        final trackerIdx = trackers.indexWhere((t) => t.id == trackerId);
+        if (trackerIdx != -1) {
+          trackers[trackerIdx] = dbTracker;
+        }
       }
       
       // Streak Sync Logic
@@ -1023,16 +1226,13 @@ class AppState extends ChangeNotifier {
         if (needsStreakUpdate) {
           final user = Supabase.instance.client.auth.currentUser;
           if (user != null) {
-            // Async background update
             Supabase.instance.client.from('profiles').update({
                'streak_count': newStreak,
                'last_active_date': now.toIso8601String(),
             }).eq('id', user.id).then((_) {
-               // Re-fetch profile quietly
                fetchUserProfile(user.id);
             });
             
-            // Instantly mutate local profile object for UI freshness
             _profile = UserProfile(
                id: _profile!.id,
                email: _profile!.email,
@@ -1047,6 +1247,7 @@ class AppState extends ChangeNotifier {
                lastAnalysisReset: _profile!.lastAnalysisReset,
                coins: _profile!.coins,
                equippedIconId: _profile!.equippedIconId,
+               trophyCount: _profile!.trophyCount,
             );
           }
         }
@@ -1054,30 +1255,13 @@ class AppState extends ChangeNotifier {
 
       notifyListeners();
 
-      // Sync focus progress to cloud for authenticated users
-      if (tracker != null && tracker.isCore && isAuthenticated) {
-        final user = Supabase.instance.client.auth.currentUser;
-        if (user != null) {
-          final logDate = (entryDate ?? DateTime.now()).toIso8601String().split('T')[0];
-          Supabase.instance.client.rpc('upsert_focus_log', params: {
-            'p_tracker_id': trackerId,
-            'p_log_date': logDate,
-          }).then((_) {
-            developer.log('SYNC: Upserted focus log to Supabase for $trackerId on $logDate', name: 'AppState');
-          }).catchError((e) {
-            developer.log('SYNC ERROR (upsert_focus_log): $e', name: 'AppState');
-          });
-        }
-      }
-
-      // Evaluate and award coins (async, non-blocking)
-      _evaluateAndAwardCoins(trackerId).ignore();
-
       // Log Telemetry Event
       await TelemetryService().logEvent('daily_entry_logged', payload: {
         'tracker_id': trackerId,
         'entry_id': entry.id,
       });
+
+      return newlyUnlocked;
 
     } catch (e) {
       developer.log('SYNC ERROR (logDailyEntry): $e', name: 'AppState');
@@ -1198,84 +1382,7 @@ class AppState extends ChangeNotifier {
   /// • All daily Focus trackers completed → Daily Jackpot (10 + focusTrackers.length * 3) once per day.
   /// • Weekly Focus target 100% completed → Weekly Jackpot (50 + focusTrackers.length * 15) once per week.
   Future<void> _evaluateAndAwardCoins(String trackerId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final today = _todayString();
-      final tracker = trackers.firstWhere(
-        (t) => t.id == trackerId,
-        orElse: () => trackers.isEmpty ? throw Exception('No trackers') : trackers.first,
-      );
-
-      // —— Flex Coin (+1, capped at 5/day) —————————————————————————————————
-      if (!tracker.isCore) {
-        const maxFlexCoinsPerDay = 5;
-        final flexKey = 'flex_coins_$today';
-        final flexToday = prefs.getInt(flexKey) ?? 0;
-
-        if (flexToday < maxFlexCoinsPerDay) {
-          await prefs.setInt(flexKey, flexToday + 1);
-          await _updateCoinsLocally(1);
-          developer.log('GAMIFY: +1 Flex coin (total today: ${flexToday + 1})', name: 'AppState');
-        } else {
-          developer.log('GAMIFY: Flex coin cap reached for today ($flexToday/$maxFlexCoinsPerDay).', name: 'AppState');
-        }
-        return; // Flex tracker — don’t check core jackpot
-      }
-
-      // —— Focus Completion Coin (2 + focusTrackers.length) ————————————————
-      // Only award if it is the first completion of this Focus tracker today
-      final entriesToday = recentEntries.where((e) =>
-        e.trackerId == trackerId &&
-        e.createdAt.toIso8601String().startsWith(today)
-      ).toList();
-
-      if (entriesToday.length <= 1) { // 1 because the entry we just logged is in recentEntries
-        final focusCompletionReward = 2 + focusTrackers.length;
-        await _updateCoinsLocally(focusCompletionReward);
-        _focusCompletedEarned = focusCompletionReward;
-        developer.log('GAMIFY: +$focusCompletionReward Focus completion coins (scaled by focus count)', name: 'AppState');
-      }
-
-      // —— Daily Core Jackpot (once per calendar day) ———————————————————
-      final jackpotKey = 'daily_jackpot_$today';
-      final alreadyAwarded = prefs.getBool(jackpotKey) ?? false;
-      if (!alreadyAwarded) {
-        // Re-evaluate after inserting the new entry (already in recentEntries)
-        if (dailyFocusCompleted >= dailyFocusTotal && dailyFocusTotal > 0) {
-          final jackpot = 10 + (focusTrackers.length * 3);
-          await prefs.setBool(jackpotKey, true);
-          await _updateCoinsLocally(jackpot);
-          developer.log(
-            'GAMIFY: 🎉 Daily jackpot! +$jackpot coins (${focusTrackers.length} focus trackers)',
-            name: 'AppState',
-          );
-          // Signal the UI to show celebration overlay
-          _jackpotEarned = jackpot;
-        }
-      }
-
-      // —— Weekly Focus Jackpot (once per calendar week) ———————————————————
-      final now = DateTime.now();
-      final weekKey = 'weekly_jackpot_${now.year}_${_getWeekOfYear(now)}';
-      final alreadyWeeklyAwarded = prefs.getBool(weekKey) ?? false;
-      if (!alreadyWeeklyAwarded) {
-        // Check if weekly target is achieved
-        if (weeklyProgress >= 1.0) {
-          final weeklyJackpot = 50 + (focusTrackers.length * 15);
-          await prefs.setBool(weekKey, true);
-          await _updateCoinsLocally(weeklyJackpot);
-          developer.log(
-            'GAMIFY: 🏆 Weekly jackpot! +$weeklyJackpot coins (${focusTrackers.length} focus trackers)',
-            name: 'AppState',
-          );
-          _weeklyJackpotEarned = weeklyJackpot;
-        }
-      }
-
-      notifyListeners();
-    } catch (e) {
-      developer.log('GAMIFY ERROR (_evaluateAndAwardCoins): $e', name: 'AppState');
-    }
+    // Deprecated: Handled by database / local service achievements evaluation
   }
 
   /// The most recent jackpot amount (non-zero means celebrate).
@@ -1465,6 +1572,7 @@ class AppState extends ChangeNotifier {
 
     try {
       await _db.deleteTracker(id);
+      await syncTrophyCount();
     } catch (e) {
       developer.log('Failed to delete tracker: $e', name: 'AppState');
       trackers = previousTrackers;
@@ -1572,3 +1680,10 @@ class AppState extends ChangeNotifier {
     await TelemetryService().logEvent('analysis_limit_reached');
   }
 }
+
+class GoalProgressInfo {
+  final double progressRatio;
+  final String currentValueLabel;
+  GoalProgressInfo({required this.progressRatio, required this.currentValueLabel});
+}
+typedef QuestProgressInfo = GoalProgressInfo;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:ui';
 import 'dart:developer' as developer;
 import 'dart:async';
 import 'dart:convert';
@@ -23,6 +24,8 @@ import 'screens/tracker_view_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/telemetry_service.dart';
 import 'services/notification_service.dart';
+import 'services/remote_broadcast_service.dart';
+import 'services/navigation_service.dart';
 import 'services/database_service.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -85,16 +88,30 @@ class FlexiTrackApp extends StatelessWidget {
         }
 
         return MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           title: 'FlexiTrack',
           debugShowCheckedModeBanner: false,
           theme: themeData,
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
+          scrollBehavior: const AppScrollBehavior(),
           home: ShowCaseWidget(builder: (context) => const MainLayout()),
         );
       },
     );
   }
+}
+
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+      };
 }
 
 class MainLayout extends StatefulWidget {
@@ -193,6 +210,7 @@ class _MainLayoutState extends State<MainLayout> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<AppState>();
       TelemetryService().triggerDailyPulse(state);
+      RemoteBroadcastService.instance.init(context, state);
       _checkFirstLaunch();
 
       // Listen for AppState.passwordRecoveryPending changes
@@ -760,11 +778,7 @@ class _MainLayoutState extends State<MainLayout> {
               }
             };
 
-            if (!appState.canCreateTracker) {
-              attemptProAction(context, navigateAndShowSnackBar);
-            } else {
-              await navigateAndShowSnackBar();
-            }
+            await navigateAndShowSnackBar();
           },
           backgroundColor: colors.primary,
           foregroundColor: colors.onPrimary,

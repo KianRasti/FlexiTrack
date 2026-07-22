@@ -16,6 +16,7 @@ import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../utils/string_utils.dart';
 import '../widgets/sakura_background.dart';
+import '../widgets/app_scrollable_container.dart';
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -63,51 +64,105 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       return;
     }
 
+    // 2. Pro users generate analysis instantly without ads
     if (appState.isPro) {
       onGranted();
       return;
     }
 
-    if (appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth) {
-      if (!mounted) return;
-      await showPremiumUpgradeDialog(
-        context: context,
-        title: 'Limit Reached',
-        body: 'You\'ve reached the limit of 5 free AI analyses this month.',
-        limitText: 'Monthly Limit: ${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth} used',
-        onUpgradeSuccess: onGranted,
-      );
-      return;
-    }
-
+    // 3. Free users: Notify that a short video ad will play before generating unlimited AI analysis
     if (!mounted) return;
-    await showPremiumUpgradeDialog(
-      context: context,
-      title: 'AI Analysis',
-      body: 'Watch a short video ad to generate this AI analysis.',
-      limitText: 'Monthly Limit: ${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth} used',
-      actionButtonText: 'Watch Ad',
-      onActionPressed: () async {
-        if (!mounted) return;
-        final bool adSuccess = await AdService.instance.showRewardedAd(
-          onRewardEarned: () {
-            appState.logAdWatched('ai_analysis_bypass');
-          },
-          onFailed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No ads available currently. Please try again later or upgrade.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          },
-        );
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-        if (adSuccess) {
-          onGranted();
-        }
-      },
-      onUpgradeSuccess: onGranted,
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: colors.surfaceContainerLowest,
+        title: const Row(
+          children: [
+            Icon(Icons.video_library_rounded, color: Colors.amber),
+            SizedBox(width: 10),
+            Text(
+              'Watch Ad to Generate',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You are about to watch a short video ad to unlock your AI analysis.',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.grey[300] : Colors.grey[700],
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.all_inclusive, color: Colors.amber, size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'AI Analyses are 100% Unlimited for free users with video ads!',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.amber),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final bool adSuccess = await AdService.instance.showRewardedAd(
+                onRewardEarned: () {
+                  appState.logAdWatched('ai_analysis_unlimited');
+                },
+                onFailed: () {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('No ad available currently. Proceeding with AI analysis!'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                },
+              );
+
+              // Allow generation after ad completes or fallback
+              onGranted();
+            },
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Watch Ad & Generate'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -166,15 +221,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         setState(() => _loading = false);
         return;
       }
-
-    // Safety check limit
-    if (!appState.isPro && appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Monthly limit of 5 analyses reached. Please upgrade to Pro.")),
-      );
-      setState(() => _loading = false);
-      return;
-    }
 
       // 1. Fetch trackers and entries
       final trackers = appState.trackers;
@@ -272,8 +318,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   Widget _buildTimeRangeButtons() {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return AppHorizontalScrollView(
       child: Row(
         children: _timeRangeLabels.keys.map((range) {
           final isSelected = _timeRange == range;

@@ -140,4 +140,39 @@ class DatabaseService implements BaseDatabaseService {
   @override
   Future<String?> uploadImage(String path, String fileName) =>
       _activeService.uploadImage(path, fileName);
+
+  @override
+  Future<void> setTrackerGoal({
+    required String trackerId,
+    required String? targetFieldId,
+    required String goalMode,
+    required double endGoal,
+    double? startGoal,
+    String activityType = 'general',
+    required int finalTimeDays,
+  }) =>
+      _activeService.setTrackerGoal(
+        trackerId: trackerId,
+        targetFieldId: targetFieldId,
+        goalMode: goalMode,
+        endGoal: endGoal,
+        startGoal: startGoal,
+        activityType: activityType,
+        finalTimeDays: finalTimeDays,
+      );
+
+  @override
+  Future<void> deleteTrackerGoal(String trackerId, String? targetFieldId) =>
+      _activeService.deleteTrackerGoal(trackerId, targetFieldId);
+
+  @override
+  Future<List<TrackerAchievement>> getTrackerAchievements(String trackerId) =>
+      _activeService.getTrackerAchievements(trackerId);
+
+  @override
+  Future<List<TrackerAchievement>> evaluateTrackerAchievements(String trackerId, String entryId) =>
+      _activeService.evaluateTrackerAchievements(trackerId, entryId);
+
+  @override
+  Future<int> getCalculatedTrophyCount() => _activeService.getCalculatedTrophyCount();
 }

@@ -446,4 +446,95 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     await _client.from('entries').delete().inFilter('tracker_id', (await _client.from('trackers').select('id').eq('user_id', userId)).map((e) => e['id']).toList());
     await _client.from('trackers').delete().eq('user_id', userId);
   }
+
+  @override
+  Future<void> setTrackerGoal({
+    required String trackerId,
+    required String? targetFieldId,
+    required String goalMode,
+    required double endGoal,
+    double? startGoal,
+    String activityType = 'general',
+    required int finalTimeDays,
+  }) async {
+    // 1. Write to local SQLite database so offline evaluator and local UI update instantly
+    try {
+      await LocalDatabaseService.instance.setTrackerGoal(
+        trackerId: trackerId,
+        targetFieldId: targetFieldId,
+        goalMode: goalMode,
+        endGoal: endGoal,
+        startGoal: startGoal,
+        activityType: activityType,
+        finalTimeDays: finalTimeDays,
+      );
+    } catch (_) {}
+
+    final userId = _userId;
+    if (userId == null) return;
+    try {
+      await _client.from('trackers').update({
+        'target_field_id': targetFieldId,
+        'goal_mode': goalMode,
+        'end_goal': endGoal,
+        'start_goal': startGoal,
+        'activity_type': activityType,
+        'final_time_days': finalTimeDays,
+        'total_logs': 0,
+        'current_streak': 0,
+        'max_streak': 0,
+      }).eq('id', trackerId);
+    } catch (_) {}
+
+    try {
+      await _client.rpc('generate_tracker_achievements', params: {
+        'p_tracker_id': trackerId,
+        'p_user_id': userId,
+        'p_target_field_id': targetFieldId,
+        'p_goal_mode': goalMode,
+        'p_end_goal': endGoal,
+        'p_final_time_days': finalTimeDays,
+      });
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> deleteTrackerGoal(String trackerId, String? targetFieldId) async {
+    try {
+      await LocalDatabaseService.instance.deleteTrackerGoal(trackerId, targetFieldId);
+    } catch (_) {}
+
+    final userId = _userId;
+    if (userId == null) return;
+    try {
+      await _client.from('trackers').update({
+        'end_goal': null,
+        'target_field_id': null,
+        'final_time_days': null,
+      }).eq('id', trackerId).eq('user_id', userId);
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<TrackerAchievement>> getTrackerAchievements(String trackerId) async {
+    final userId = _userId;
+    if (userId == null) return [];
+    final response = await _client
+        .from('tracker_achievements')
+        .select()
+        .eq('tracker_id', trackerId);
+    return (response as List).map((row) => TrackerAchievement.fromMap(row)).toList();
+  }
+
+  @override
+  Future<List<TrackerAchievement>> evaluateTrackerAchievements(String trackerId, String entryId) async {
+    final response = await _client.rpc('evaluate_tracker_achievements', params: {
+      'p_tracker_id': trackerId,
+      'p_entry_id': entryId,
+    });
+    return (response as List).map((row) => TrackerAchievement.fromMap(row)).toList();
+  }
+
+  @override
+  Future<int> getCalculatedTrophyCount() => LocalDatabaseService.instance.getCalculatedTrophyCount();
 }

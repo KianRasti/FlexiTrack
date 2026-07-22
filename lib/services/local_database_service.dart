@@ -1,8 +1,10 @@
 import 'dart:developer' as developer;
+import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import 'base_database_service.dart';
 
@@ -25,7 +27,7 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     return await openDatabase(
       path,
-      version: 13,
+      version: 14,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
@@ -55,6 +57,127 @@ class LocalDatabaseService implements BaseDatabaseService {
       if (!columnNames.contains('last_logged_at')) {
         await db.execute('ALTER TABLE trackers ADD COLUMN last_logged_at TEXT');
         developer.log('Self-healed column last_logged_at in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('target_field_id')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN target_field_id TEXT DEFAULT NULL');
+        developer.log('Self-healed column target_field_id in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('goal_mode')) {
+        await db.execute("ALTER TABLE trackers ADD COLUMN goal_mode TEXT DEFAULT 'log_count'");
+        developer.log('Self-healed column goal_mode in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('end_goal')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN end_goal NUMERIC DEFAULT NULL');
+        developer.log('Self-healed column end_goal in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('final_time_days')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN final_time_days INTEGER DEFAULT NULL');
+        developer.log('Self-healed column final_time_days in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('current_streak')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN current_streak INTEGER DEFAULT 0');
+        developer.log('Self-healed column current_streak in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('max_streak')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN max_streak INTEGER DEFAULT 0');
+        developer.log('Self-healed column max_streak in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('total_logs')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN total_logs INTEGER DEFAULT 0');
+        developer.log('Self-healed column total_logs in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('start_goal')) {
+        await db.execute('ALTER TABLE trackers ADD COLUMN start_goal NUMERIC DEFAULT NULL');
+        developer.log('Self-healed column start_goal in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('activity_type')) {
+        await db.execute("ALTER TABLE trackers ADD COLUMN activity_type TEXT DEFAULT 'general'");
+        developer.log('Self-healed column activity_type in trackers table', name: 'Database');
+      }
+      if (!columnNames.contains('goal_set_at')) {
+        await db.execute("ALTER TABLE trackers ADD COLUMN goal_set_at TEXT DEFAULT NULL");
+        developer.log('Self-healed column goal_set_at in trackers table', name: 'Database');
+      }
+
+      // Create tracker_goals table
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS tracker_goals (
+          id TEXT PRIMARY KEY,
+          tracker_id TEXT NOT NULL,
+          target_field_id TEXT,
+          goal_mode TEXT DEFAULT 'log_count',
+          end_goal REAL,
+          start_goal REAL DEFAULT 0.0,
+          activity_type TEXT DEFAULT 'general',
+          final_time_days INTEGER,
+          goal_set_at TEXT,
+          is_deleted INTEGER DEFAULT 0,
+          UNIQUE(tracker_id, target_field_id)
+        )
+      ''');
+
+      // Migrate legacy active goal from trackers table to tracker_goals table
+      final legacyActiveGoals = await db.query(
+        'trackers',
+        columns: ['id', 'target_field_id', 'goal_mode', 'end_goal', 'start_goal', 'activity_type', 'final_time_days', 'goal_set_at'],
+        where: 'end_goal IS NOT NULL AND end_goal > 0',
+      );
+      if (legacyActiveGoals.isNotEmpty) {
+        developer.log('Migrating ${legacyActiveGoals.length} legacy tracker goals to tracker_goals table', name: 'Database');
+        for (var t in legacyActiveGoals) {
+          final uuidStr = const Uuid().v4();
+          await db.insert('tracker_goals', {
+            'id': uuidStr,
+            'tracker_id': t['id'],
+            'target_field_id': t['target_field_id'],
+            'goal_mode': t['goal_mode'] ?? 'log_count',
+            'end_goal': t['end_goal'],
+            'start_goal': t['start_goal'] ?? 0.0,
+            'activity_type': t['activity_type'] ?? 'general',
+            'final_time_days': t['final_time_days'] ?? 30,
+            'goal_set_at': t['goal_set_at'] ?? DateTime.now().toIso8601String(),
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          // Set legacy columns to NULL
+          await db.update('trackers', {
+            'end_goal': null,
+            'start_goal': null,
+            'goal_mode': 'log_count',
+            'target_field_id': null,
+            'final_time_days': null,
+          }, where: 'id = ?', whereArgs: [t['id']]);
+        }
+      }
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS tracker_achievements (
+          id TEXT PRIMARY KEY,
+          tracker_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          coin_reward INTEGER NOT NULL,
+          trophy_reward INTEGER NOT NULL,
+          condition_type TEXT NOT NULL,
+          target_value NUMERIC NOT NULL,
+          is_unlocked BOOLEAN DEFAULT 0,
+          unlocked_at TEXT
+        )
+      ''');
+
+      final List<Map<String, dynamic>> entryCols =
+          await db.rawQuery('PRAGMA table_info(entries)');
+      final entryColNames = entryCols.map((c) => c['name'] as String).toList();
+      if (!entryColNames.contains('system_created_at')) {
+        await db.execute('ALTER TABLE entries ADD COLUMN system_created_at TEXT DEFAULT NULL');
+        developer.log('Self-healed column system_created_at in entries table', name: 'Database');
+      }
+
+      final List<Map<String, dynamic>> achCols =
+          await db.rawQuery('PRAGMA table_info(tracker_achievements)');
+      final achColNames = achCols.map((c) => c['name'] as String).toList();
+      if (!achColNames.contains('deadline')) {
+        await db.execute('ALTER TABLE tracker_achievements ADD COLUMN deadline TEXT DEFAULT NULL');
+        developer.log('Self-healed column deadline in tracker_achievements table', name: 'Database');
       }
     } catch (e) {
       developer.log('Error verifying/migrating trackers table columns in onOpen: $e', name: 'Database');
@@ -148,6 +271,30 @@ class LocalDatabaseService implements BaseDatabaseService {
       await db.execute('ALTER TABLE trackers ADD COLUMN target_logs_per_period INTEGER DEFAULT 1');
       await db.execute('ALTER TABLE trackers ADD COLUMN last_logged_at TEXT');
     }
+    if (oldVersion < 14) {
+      await db.execute('ALTER TABLE trackers ADD COLUMN target_field_id TEXT DEFAULT NULL');
+      await db.execute("ALTER TABLE trackers ADD COLUMN goal_mode TEXT DEFAULT 'log_count'");
+      await db.execute('ALTER TABLE trackers ADD COLUMN end_goal NUMERIC DEFAULT NULL');
+      await db.execute('ALTER TABLE trackers ADD COLUMN final_time_days INTEGER DEFAULT NULL');
+      await db.execute('ALTER TABLE trackers ADD COLUMN current_streak INTEGER DEFAULT 0');
+      await db.execute('ALTER TABLE trackers ADD COLUMN max_streak INTEGER DEFAULT 0');
+      await db.execute('ALTER TABLE trackers ADD COLUMN total_logs INTEGER DEFAULT 0');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS tracker_achievements (
+          id TEXT PRIMARY KEY,
+          tracker_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          coin_reward INTEGER NOT NULL,
+          trophy_reward INTEGER NOT NULL,
+          condition_type TEXT NOT NULL,
+          target_value NUMERIC NOT NULL,
+          is_unlocked BOOLEAN DEFAULT 0,
+          unlocked_at TEXT
+        )
+      ''');
+    }
   }
 
   Future _onConfigure(Database db) async {
@@ -188,7 +335,17 @@ class LocalDatabaseService implements BaseDatabaseService {
         is_core INTEGER DEFAULT 0,
         frequency_type TEXT DEFAULT 'daily',
         target_logs_per_period INTEGER DEFAULT 1,
-        last_logged_at TEXT
+        last_logged_at TEXT,
+        target_field_id TEXT,
+        goal_mode TEXT DEFAULT 'log_count',
+        end_goal NUMERIC,
+        start_goal NUMERIC,
+        activity_type TEXT DEFAULT 'general',
+        final_time_days INTEGER,
+        current_streak INTEGER DEFAULT 0,
+        max_streak INTEGER DEFAULT 0,
+        total_logs INTEGER DEFAULT 0,
+        goal_set_at TEXT
       )
     ''');
 
@@ -240,30 +397,41 @@ class LocalDatabaseService implements BaseDatabaseService {
       )
     ''');
 
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS tracker_achievements (
+        id TEXT PRIMARY KEY,
+        tracker_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        coin_reward INTEGER NOT NULL,
+        trophy_reward INTEGER NOT NULL,
+        condition_type TEXT NOT NULL,
+        target_value NUMERIC NOT NULL,
+        is_unlocked BOOLEAN DEFAULT 0,
+        unlocked_at TEXT,
+        deadline TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS tracker_goals (
+        id TEXT PRIMARY KEY,
+        tracker_id TEXT NOT NULL,
+        target_field_id TEXT,
+        goal_mode TEXT DEFAULT 'log_count',
+        end_goal REAL,
+        start_goal REAL DEFAULT 0.0,
+        activity_type TEXT DEFAULT 'general',
+        final_time_days INTEGER,
+        goal_set_at TEXT,
+        is_deleted INTEGER DEFAULT 0,
+        UNIQUE(tracker_id, target_field_id)
+      )
+    ''');
+
     // Seed Categories
-    final batch = db.batch();
-    batch.insert('categories', {
-      'id': 'a2b25112-a123-4b68-b789-f07a8df6e622',
-      'name': 'Finance',
-      'icon': 'finance',
-      'color': '#85bb65',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    batch.insert('categories', {
-      'id': 'c1b18113-c123-4c68-c789-d07c8df6e633',
-      'name': 'Productivity',
-      'icon': 'productivity',
-      'color': '#2196F3',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    batch.insert('categories', {
-      'id': 'e1b19115-e123-4e68-e789-e07e8df6e655',
-      'name': 'Hobbies',
-      'icon': 'hobbies',
-      'color': '#9C27B0',
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    await batch.commit(noResult: true);
+    await _seedCategories(db);
   }
 
   @override
@@ -332,7 +500,20 @@ class LocalDatabaseService implements BaseDatabaseService {
       where: 'is_deleted = 0',
       orderBy: 'created_at DESC',
     );
-    return result.map((json) => Tracker.fromMap(json)).toList();
+    final List<Tracker> trackers = [];
+    for (var row in result) {
+      final trackerId = row['id'] as String;
+      List<TrackerGoal> goalsList = [];
+      try {
+        final goalsResult = await db.query('tracker_goals', where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)', whereArgs: [trackerId]);
+        goalsList = goalsResult.map((g) => TrackerGoal.fromMap(g)).toList();
+      } catch (_) {}
+      
+      final mapCopy = Map<String, dynamic>.from(row);
+      mapCopy['active_goals'] = goalsList.map((g) => g.toMap()).toList();
+      trackers.add(Tracker.fromMap(mapCopy));
+    }
+    return trackers;
   }
 
   @override
@@ -340,7 +521,15 @@ class LocalDatabaseService implements BaseDatabaseService {
     final db = await database;
     final result = await db.query('trackers', where: 'id = ?', whereArgs: [id]);
     if (result.isNotEmpty) {
-      return Tracker.fromMap(result.first);
+      List<TrackerGoal> goalsList = [];
+      try {
+        final goalsResult = await db.query('tracker_goals', where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)', whereArgs: [id]);
+        goalsList = goalsResult.map((g) => TrackerGoal.fromMap(g)).toList();
+      } catch (_) {}
+      
+      final mapCopy = Map<String, dynamic>.from(result.first);
+      mapCopy['active_goals'] = goalsList.map((g) => g.toMap()).toList();
+      return Tracker.fromMap(mapCopy);
     }
     return null;
   }
@@ -364,6 +553,22 @@ class LocalDatabaseService implements BaseDatabaseService {
       createdAt: DateTime.now(),
     );
     await db.insert('trackers', tracker.toMap());
+
+    // Create the creation trophy achievement!
+    await db.insert('tracker_achievements', {
+      'id': uuid.v4(),
+      'tracker_id': tracker.id,
+      'user_id': 'local_user',
+      'title': 'Tracker Architect',
+      'description': 'Create a new tracker for customized logs',
+      'coin_reward': 50,
+      'trophy_reward': 1,
+      'condition_type': 'creation',
+      'target_value': 1.0,
+      'is_unlocked': 1,
+      'unlocked_at': DateTime.now().toIso8601String(),
+    });
+
     return tracker;
   }
 
@@ -460,7 +665,9 @@ class LocalDatabaseService implements BaseDatabaseService {
       values: values,
       createdAt: createdAt ?? DateTime.now(),
     );
-    await db.insert('entries', entry.toMap());
+    final map = entry.toMap();
+    map['system_created_at'] = DateTime.now().toIso8601String();
+    await db.insert('entries', map);
     return entry;
   }
 
@@ -508,6 +715,7 @@ class LocalDatabaseService implements BaseDatabaseService {
     await db.delete('overall_analyses');
     await db.delete('sync_queue');
     await db.delete('metadata');
+    await _seedCategories(db);
   }
 
   @override
@@ -592,6 +800,24 @@ class LocalDatabaseService implements BaseDatabaseService {
   Future<void> syncTracker(Tracker tracker) async {
     final db = await database;
     await db.insert('trackers', tracker.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+
+    // Sync all active goals attached to this tracker into tracker_goals table
+    for (var goal in tracker.activeGoals) {
+      final conditionSuffix = goal.targetFieldId ?? 'consistency';
+      final goalId = '${tracker.id}_$conditionSuffix';
+      await db.insert('tracker_goals', {
+        'id': goal.id.isNotEmpty ? goal.id : goalId,
+        'tracker_id': tracker.id,
+        'target_field_id': goal.targetFieldId,
+        'goal_mode': goal.goalMode,
+        'end_goal': goal.endGoal,
+        'start_goal': goal.startGoal,
+        'activity_type': goal.activityType,
+        'final_time_days': goal.finalTimeDays,
+        'goal_set_at': goal.goalSetAt.toIso8601String(),
+        'is_deleted': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   @override
@@ -616,5 +842,491 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<String?> uploadImage(String path, String fileName) async {
     return path;
+  }
+
+  @override
+  Future<void> setTrackerGoal({
+    required String trackerId,
+    required String? targetFieldId,
+    required String goalMode,
+    required double endGoal,
+    double? startGoal,
+    String activityType = 'general',
+    required int finalTimeDays,
+  }) async {
+    final db = await database;
+    final DateTime goalSetAt = DateTime.now();
+
+    // Ensure the deadline column exists dynamically (safeguard for active live sessions)
+    try {
+      await db.execute('ALTER TABLE tracker_achievements ADD COLUMN deadline TEXT DEFAULT NULL');
+    } catch (_) {}
+    
+    // Delete existing local achievements for this specific metric/field
+    final conditionSuffix = targetFieldId ?? 'consistency';
+    await db.delete(
+      'tracker_achievements', 
+      where: 'tracker_id = ? AND condition_type LIKE ?', 
+      whereArgs: [trackerId, '%_$conditionSuffix'],
+    );
+
+    double baseline = startGoal ?? 0.0;
+    double delta = (endGoal - baseline).abs();
+    bool isLosing = endGoal < baseline;
+
+    int expectedLogs = goalMode == 'log_count' ? endGoal.toInt() : finalTimeDays;
+    bool qualifies = (finalTimeDays >= 7 && expectedLogs >= 10);
+
+    String fieldLabel = 'entries';
+    if (goalMode == 'accumulated_sum') {
+      fieldLabel = 'total accumulated value';
+    } else if (goalMode == 'target_value') {
+      fieldLabel = 'target value';
+    }
+
+    final batch = db.batch();
+
+    if (qualifies) {
+      // 1. Consistency Streaks (only if consistency goal is being set, meaning targetFieldId is null)
+      if (targetFieldId == null) {
+        int weeks = (finalTimeDays / 7).floor().clamp(1, 12);
+        for (int w = 1; w <= weeks; w++) {
+          final deadline = goalSetAt.add(Duration(days: w * 7));
+          batch.insert('tracker_achievements', {
+            'id': uuid.v4(),
+            'tracker_id': trackerId,
+            'user_id': 'local_user',
+            'title': 'Consistency Streak: Week $w',
+            'description': 'Maintain a ${w * 7}-day daily log streak in real-time',
+            'coin_reward': w * 100,
+            'trophy_reward': 1,
+            'condition_type': 'streak_consistency',
+            'target_value': (w * 7).toDouble(),
+            'is_unlocked': 0,
+            'deadline': deadline.toIso8601String(),
+          });
+        }
+      }
+
+      // 2. Main Milestones: based on difficulty class (activityType)
+      if (activityType == 'finance') {
+        // High Difficulty Road (4 Milestones: 25%, 50%, 75%, 100%)
+        final steps = [0.25, 0.50, 0.75, 1.0];
+        final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone', 'Diamond Milestone'];
+        final coins = [200, 400, 600, 1000];
+        final trophies = [1, 1, 1, 2];
+
+        for (int i = 0; i < 4; i++) {
+          double targetVal;
+          if (goalMode == 'log_count') {
+            targetVal = endGoal * steps[i];
+          } else {
+            targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
+          }
+          final deadline = goalSetAt.add(Duration(days: (finalTimeDays * steps[i]).round()));
+          batch.insert('tracker_achievements', {
+            'id': uuid.v4(),
+            'tracker_id': trackerId,
+            'user_id': 'local_user',
+            'title': titles[i],
+            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
+            'coin_reward': coins[i],
+            'trophy_reward': trophies[i],
+            'condition_type': '${goalMode}_$conditionSuffix',
+            'target_value': targetVal,
+            'is_unlocked': 0,
+            'deadline': deadline.toIso8601String(),
+          });
+        }
+      } else {
+        // Standard Road (3 Milestones: 35%, 70%, 100%)
+        final steps = [0.35, 0.70, 1.0];
+        final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone'];
+        final coins = [150, 300, 600];
+        final trophies = [1, 1, 1];
+
+        for (int i = 0; i < 3; i++) {
+          double targetVal;
+          if (goalMode == 'log_count') {
+            targetVal = endGoal * steps[i];
+          } else {
+            targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
+          }
+          final deadline = goalSetAt.add(Duration(days: (finalTimeDays * steps[i]).round()));
+          batch.insert('tracker_achievements', {
+            'id': uuid.v4(),
+            'tracker_id': trackerId,
+            'user_id': 'local_user',
+            'title': titles[i],
+            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
+            'coin_reward': coins[i],
+            'trophy_reward': trophies[i],
+            'condition_type': '${goalMode}_$conditionSuffix',
+            'target_value': targetVal,
+            'is_unlocked': 0,
+            'deadline': deadline.toIso8601String(),
+          });
+        }
+      }
+    } else {
+      // Casual Mode (No Trophies, lower coin payouts)
+      final steps = [0.35, 0.70, 1.0];
+      final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone'];
+      final coins = [25, 50, 100];
+
+      for (int i = 0; i < 3; i++) {
+        double targetVal;
+        if (goalMode == 'log_count') {
+          targetVal = endGoal * steps[i];
+        } else {
+          targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
+        }
+        final deadline = goalSetAt.add(Duration(days: (finalTimeDays * steps[i]).round()));
+        batch.insert('tracker_achievements', {
+          'id': uuid.v4(),
+          'tracker_id': trackerId,
+          'user_id': 'local_user',
+          'title': titles[i],
+          'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
+          'coin_reward': coins[i],
+          'trophy_reward': 0,
+          'condition_type': '${goalMode}_$conditionSuffix',
+          'target_value': targetVal,
+          'is_unlocked': 0,
+          'deadline': deadline.toIso8601String(),
+        });
+      }
+    }
+
+    await batch.commit();
+
+    // Insert or replace goal into tracker_goals table
+    final goalId = '${trackerId}_$conditionSuffix';
+    await db.insert('tracker_goals', {
+      'id': goalId,
+      'tracker_id': trackerId,
+      'target_field_id': targetFieldId,
+      'goal_mode': goalMode,
+      'end_goal': endGoal,
+      'start_goal': startGoal ?? 0.0,
+      'activity_type': activityType,
+      'final_time_days': finalTimeDays,
+      'goal_set_at': goalSetAt.toIso8601String(),
+      'is_deleted': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    // Sync primary tracker table row for backwards compatibility
+    await db.update(
+      'trackers',
+      {
+        'end_goal': endGoal,
+        'start_goal': startGoal ?? 0.0,
+        'target_field_id': targetFieldId,
+        'goal_mode': goalMode,
+        'activity_type': activityType,
+        'final_time_days': finalTimeDays,
+        'goal_set_at': goalSetAt.toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [trackerId],
+    );
+  }
+
+  @override
+  Future<void> deleteTrackerGoal(String trackerId, String? targetFieldId) async {
+    final db = await database;
+    final conditionSuffix = targetFieldId ?? 'consistency';
+    
+    // Delete achievements associated with this metric
+    await db.delete(
+      'tracker_achievements',
+      where: 'tracker_id = ? AND condition_type LIKE ?',
+      whereArgs: [trackerId, '%_$conditionSuffix'],
+    );
+    
+    // Delete the goal itself
+    await db.delete(
+      'tracker_goals',
+      where: 'tracker_id = ? AND (target_field_id = ? OR (target_field_id IS NULL AND ? IS NULL))',
+      whereArgs: [trackerId, targetFieldId, targetFieldId],
+    );
+
+    // Update trackers table row with next remaining goal or null
+    final remaining = await db.query('tracker_goals', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
+    if (remaining.isNotEmpty) {
+      final nextGoal = remaining.first;
+      await db.update(
+        'trackers',
+        {
+          'end_goal': nextGoal['end_goal'],
+          'start_goal': nextGoal['start_goal'],
+          'target_field_id': nextGoal['target_field_id'],
+          'goal_mode': nextGoal['goal_mode'],
+          'activity_type': nextGoal['activity_type'],
+          'final_time_days': nextGoal['final_time_days'],
+          'goal_set_at': nextGoal['goal_set_at'],
+        },
+        where: 'id = ?',
+        whereArgs: [trackerId],
+      );
+    } else {
+      await db.update(
+        'trackers',
+        {
+          'end_goal': null,
+          'start_goal': null,
+          'target_field_id': null,
+          'goal_mode': 'log_count',
+          'activity_type': 'general',
+          'final_time_days': null,
+          'goal_set_at': null,
+        },
+        where: 'id = ?',
+        whereArgs: [trackerId],
+      );
+    }
+  }
+
+  @override
+  Future<List<TrackerAchievement>> getTrackerAchievements(String trackerId) async {
+    final db = await database;
+    final result = await db.query(
+      'tracker_achievements',
+      where: 'tracker_id = ?',
+      whereArgs: [trackerId],
+    );
+    return result.map((row) => TrackerAchievement.fromMap(row)).toList();
+  }
+
+  @override
+  Future<List<TrackerAchievement>> evaluateTrackerAchievements(String trackerId, String entryId) async {
+    final db = await database;
+
+    // Fetch tracker
+    final trackers = await db.query('trackers', where: 'id = ?', whereArgs: [trackerId]);
+    if (trackers.isEmpty) return [];
+    final tMap = trackers.first;
+    
+    
+    int currentStreak = (tMap['current_streak'] as num?)?.toInt() ?? 0;
+    int maxStreak = (tMap['max_streak'] as num?)?.toInt() ?? 0;
+    int totalLogs = (tMap['total_logs'] as num?)?.toInt() ?? 0;
+
+    // Fetch entry details
+    final entries = await db.query('entries', where: 'id = ?', whereArgs: [entryId]);
+    if (entries.isEmpty) return [];
+    final entryRow = entries.first;
+    final systemCreatedAtRaw = entryRow['system_created_at'] ?? entryRow['created_at'];
+    final entryCreatedAt = DateTime.parse(systemCreatedAtRaw.toString());
+    final logDate = DateTime(entryCreatedAt.year, entryCreatedAt.month, entryCreatedAt.day);
+
+    // Fetch previous entry
+    final prevEntries = await db.query(
+      'entries',
+      where: 'tracker_id = ? AND id != ? AND is_deleted = 0',
+      whereArgs: [trackerId, entryId],
+      orderBy: "COALESCE(system_created_at, created_at) DESC",
+      limit: 1,
+    );
+
+    if (prevEntries.isEmpty) {
+      currentStreak = 1;
+    } else {
+      final prevSystemRaw = prevEntries.first['system_created_at'] ?? prevEntries.first['created_at'];
+      final prevCreatedAt = DateTime.parse(prevSystemRaw.toString());
+      final prevDate = DateTime(prevCreatedAt.year, prevCreatedAt.month, prevCreatedAt.day);
+      final difference = logDate.difference(prevDate).inDays;
+      if (difference == 1) {
+        currentStreak++;
+      } else if (difference > 1) {
+        currentStreak = 1;
+      }
+    }
+
+    if (currentStreak > maxStreak) {
+      maxStreak = currentStreak;
+    }
+    totalLogs++;
+
+    // 1. Fetch all active goals for this tracker to evaluate values
+    final activeGoals = await db.query('tracker_goals', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
+    
+    // Map to keep track of calculated evaluation values for each field
+    final Map<String?, double> evalValues = {};
+    
+    for (var goalRow in activeGoals) {
+      final goalFieldId = goalRow['target_field_id']?.toString();
+      final goalMode = goalRow['goal_mode']?.toString() ?? 'log_count';
+      final goalSetAtStr = goalRow['goal_set_at']?.toString();
+      final DateTime? goalSetAt = goalSetAtStr != null ? DateTime.tryParse(goalSetAtStr) : null;
+      
+      if (goalFieldId == null || goalMode == 'log_count') {
+        final logsQuery = await db.query('entries', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
+        double count = 0;
+        for (var row in logsQuery) {
+          final rowCreatedAtStr = (row['system_created_at'] ?? row['created_at'])?.toString();
+          if (rowCreatedAtStr != null && goalSetAt != null) {
+            final rowCreatedAt = DateTime.tryParse(rowCreatedAtStr);
+            if (rowCreatedAt != null && rowCreatedAt.isBefore(goalSetAt)) {
+              continue;
+            }
+          }
+          count++;
+        }
+        final startGoal = goalRow['start_goal'] != null ? (goalRow['start_goal'] as num).toDouble() : 0.0;
+        evalValues[goalFieldId] = startGoal + count;
+      } else {
+        Map<String, dynamic> entryData = {};
+        try {
+          entryData = jsonDecode(entryRow['data'].toString()) as Map<String, dynamic>;
+        } catch (_) {}
+        final currentValue = double.tryParse(entryData[goalFieldId]?.toString() ?? '') ?? 0.0;
+        
+        if (goalMode == 'accumulated_sum') {
+          final allLogs = await db.query('entries', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
+          double sum = 0;
+          for (var row in allLogs) {
+            final rowCreatedAtStr = (row['system_created_at'] ?? row['created_at'])?.toString();
+            if (rowCreatedAtStr != null && goalSetAt != null) {
+              final rowCreatedAt = DateTime.tryParse(rowCreatedAtStr);
+              if (rowCreatedAt != null && rowCreatedAt.isBefore(goalSetAt)) {
+                continue; // Skip logs created before this goal was configured
+              }
+            }
+            try {
+              final data = jsonDecode(row['data'].toString()) as Map<String, dynamic>;
+              sum += double.tryParse(data[goalFieldId]?.toString() ?? '') ?? 0.0;
+            } catch (_) {}
+          }
+          evalValues[goalFieldId] = sum;
+        } else {
+          evalValues[goalFieldId] = currentValue;
+        }
+      }
+    }
+
+    // Scan achievements
+    final locked = await db.query(
+      'tracker_achievements',
+      where: 'tracker_id = ? AND is_unlocked = 0',
+      whereArgs: [trackerId],
+    );
+
+    final List<TrackerAchievement> newlyUnlocked = [];
+    final List<String> unlockIds = [];
+    int earnedCoins = 0;
+    int earnedTrophies = 0;
+
+    for (var row in locked) {
+      final ach = TrackerAchievement.fromMap(row);
+      bool met = false;
+      
+      // Parse condition type (e.g. 'streak_consistency', 'accumulated_sum_field-id', 'target_value_field-id')
+      final condType = ach.conditionType;
+      
+      if (condType == 'streak' || condType == 'streak_consistency') {
+        met = currentStreak >= ach.targetValue;
+      } else if (condType == 'log_count') {
+        met = totalLogs >= ach.targetValue;
+      } else {
+        // Find which field this achievement is bound to
+        String? targetField;
+        if (condType.startsWith('accumulated_sum_')) {
+          targetField = condType.substring('accumulated_sum_'.length);
+        } else if (condType.startsWith('target_value_')) {
+          targetField = condType.substring('target_value_'.length);
+        }
+        
+        if (targetField == 'consistency') {
+          targetField = null;
+        }
+        
+        // Find matching goal info to determine direction (isLosing)
+        final matchingGoal = activeGoals.firstWhere(
+          (g) => g['target_field_id']?.toString() == targetField,
+          orElse: () => {},
+        );
+        
+        if (matchingGoal.isNotEmpty) {
+          final double? endGoal = matchingGoal['end_goal'] != null ? (matchingGoal['end_goal'] as num).toDouble() : null;
+          final double? startGoal = matchingGoal['start_goal'] != null ? (matchingGoal['start_goal'] as num).toDouble() : null;
+          bool isLosing = false;
+          if (endGoal != null && startGoal != null) {
+            isLosing = endGoal < startGoal;
+          }
+          
+          final evaluationValue = evalValues[targetField] ?? 0.0;
+          if (isLosing) {
+            met = evaluationValue <= ach.targetValue;
+          } else {
+            met = evaluationValue >= ach.targetValue;
+          }
+        }
+      }
+
+      if (met) {
+        newlyUnlocked.add(ach);
+        unlockIds.add(ach.id);
+        earnedCoins += ach.coinReward;
+        earnedTrophies += ach.trophyReward;
+      }
+    }
+
+    if (unlockIds.isNotEmpty) {
+      await db.update('tracker_achievements', {
+        'is_unlocked': 1,
+        'unlocked_at': DateTime.now().toIso8601String(),
+      }, where: 'id IN (${unlockIds.map((_) => '?').join(',')})', whereArgs: unlockIds);
+
+      // Local coins/trophies update
+      final prefs = await SharedPreferences.getInstance();
+      final localCoins = prefs.getInt('cached_coins') ?? 0;
+      final localTrophies = prefs.getInt('cached_trophies') ?? 0;
+      await prefs.setInt('cached_coins', localCoins + earnedCoins);
+      await prefs.setInt('cached_trophies', localTrophies + earnedTrophies);
+    }
+
+    return newlyUnlocked;
+  }
+
+  Future<void> _seedCategories(Database db) async {
+    final batch = db.batch();
+    batch.insert('categories', {
+      'id': 'a2b25112-a123-4b68-b789-f07a8df6e622',
+      'name': 'Finance',
+      'icon': 'finance',
+      'color': '#85bb65',
+      'created_at': DateTime.now().toIso8601String(),
+      'is_deleted': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    batch.insert('categories', {
+      'id': 'c1b18113-c123-4c68-c789-d07c8df6e633',
+      'name': 'Productivity',
+      'icon': 'productivity',
+      'color': '#2196F3',
+      'created_at': DateTime.now().toIso8601String(),
+      'is_deleted': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    batch.insert('categories', {
+      'id': 'e1b19115-e123-4e68-e789-e07e8df6e655',
+      'name': 'Hobbies',
+      'icon': 'hobbies',
+      'color': '#9C27B0',
+      'created_at': DateTime.now().toIso8601String(),
+      'is_deleted': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await batch.commit(noResult: true);
+  }
+
+  @override
+  Future<int> getCalculatedTrophyCount() async {
+    final db = await database;
+    final result = await db.rawQuery('''
+      SELECT SUM(ta.trophy_reward) as total
+      FROM tracker_achievements ta
+      WHERE ta.is_unlocked = 1
+    ''');
+    final val = Sqflite.firstIntValue(result) ?? 0;
+    return val;
   }
 }

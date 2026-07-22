@@ -16,11 +16,13 @@ class UserProfile {
   final DateTime? proEndDate;
 
   // ── Gamification ──────────────────────────────────────────────
-  /// User’s current coin balance earned through Core / Flex logging rewards.
   final int coins;
 
   /// ID of the cosmetic icon the user has equipped (for future shop use).
   final String equippedIconId;
+
+  /// Aggregate trophy count earned via goals
+  final int trophyCount;
 
   UserProfile({
     required this.id,
@@ -40,6 +42,7 @@ class UserProfile {
     this.proEndDate,
     this.coins = 0,
     this.equippedIconId = 'default_user_icon',
+    this.trophyCount = 0,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -71,6 +74,7 @@ class UserProfile {
           : null,
       coins: (json['coins'] as int?) ?? 0,
       equippedIconId: (json['equipped_icon_id'] as String?) ?? 'default_user_icon',
+      trophyCount: (json['trophy_count'] as int?) ?? 0,
     );
   }
 
@@ -93,7 +97,50 @@ class UserProfile {
       'pro_end_date': proEndDate?.toIso8601String(),
       'coins': coins,
       'equipped_icon_id': equippedIconId,
+      'trophy_count': trophyCount,
     };
+  }
+
+  UserProfile copyWith({
+    String? id,
+    String? email,
+    String? displayName,
+    String? fullName,
+    String? username,
+    String? avatarUrl,
+    int? streakCount,
+    DateTime? lastActiveDate,
+    bool? isPro,
+    int? freeAnalysesUsed,
+    DateTime? lastAnalysisReset,
+    Map<String, dynamic>? avatarState,
+    DateTime? proStartedDate,
+    DateTime? nextPaymentDueDate,
+    DateTime? proEndDate,
+    int? coins,
+    String? equippedIconId,
+    int? trophyCount,
+  }) {
+    return UserProfile(
+      id: id ?? this.id,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      fullName: fullName ?? this.fullName,
+      username: username ?? this.username,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      streakCount: streakCount ?? this.streakCount,
+      lastActiveDate: lastActiveDate ?? this.lastActiveDate,
+      isPro: isPro ?? this.isPro,
+      freeAnalysesUsed: freeAnalysesUsed ?? this.freeAnalysesUsed,
+      lastAnalysisReset: lastAnalysisReset ?? this.lastAnalysisReset,
+      avatarState: avatarState ?? this.avatarState,
+      proStartedDate: proStartedDate ?? this.proStartedDate,
+      nextPaymentDueDate: nextPaymentDueDate ?? this.nextPaymentDueDate,
+      proEndDate: proEndDate ?? this.proEndDate,
+      coins: coins ?? this.coins,
+      equippedIconId: equippedIconId ?? this.equippedIconId,
+      trophyCount: trophyCount ?? this.trophyCount,
+    );
   }
 
   bool get hasFreeAnalysesLeft => freeAnalysesUsed < 5;

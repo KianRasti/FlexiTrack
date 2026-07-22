@@ -505,8 +505,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final appState = Provider.of<AppState>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final int streak = _calculateStreak(appState);
     final int trackerCount = appState.trackers.length;
+    final now = DateTime.now();
+    final int monthlyAnalysesCount = appState.overallAnalyses.where((a) {
+      return a.createdAt.year == now.year && a.createdAt.month == now.month;
+    }).length;
 
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
@@ -1205,25 +1208,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: Column(
                         children: [
-                          const Icon(
-                            Icons.local_fire_department,
-                            color: Colors.green,
+                          Icon(
+                            Icons.psychology,
+                            color: colors.primary,
                             size: 32,
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '$streak',
+                            '$monthlyAnalysesCount',
                             style: const TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
-                            'Day Streak',
+                            'Analyses Generated',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              letterSpacing: 1.2,
+                              letterSpacing: 1.0,
                               color: isDark ? Colors.grey[500] : Colors.grey[500],
                             ),
                           ),
@@ -1288,12 +1291,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Text(
                       appState.isPro
                           ? 'You have full access to cloud sync, unlimited AI analysis, and all premium features.'
-                          : 'Unlock cloud sync, unlimited AI analysis, and unlimited active trackers.',
+                          : 'Unlock cloud sync across devices, custom AI notification routines, and exclusive themes.',
                       style: const TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 16),
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
@@ -1306,7 +1309,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'TIER DETAILS & LIMITS',
+                            'PRO FEATURES',
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w900,
@@ -1314,77 +1317,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               letterSpacing: 1.2,
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Active Trackers',
-                                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
-                              ),
-                              Text(
-                                appState.isPro 
-                                    ? '$trackerCount / Unlimited' 
-                                    : '$trackerCount / ${MonetizationService.maxFreeTrackers}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                            children: const [
+                              Icon(Icons.cloud_done_rounded, color: Colors.amberAccent, size: 16),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Cloud Sync & Automatic Backup Across Devices',
+                                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: appState.isPro 
-                                  ? 1.0 
-                                  : (trackerCount / MonetizationService.maxFreeTrackers).clamp(0.0, 1.0),
-                              backgroundColor: Colors.white.withValues(alpha: 0.2),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                appState.isPro 
-                                    ? Colors.greenAccent 
-                                    : (trackerCount >= MonetizationService.maxFreeTrackers ? Colors.orangeAccent : Colors.white),
-                              ),
-                              minHeight: 6,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'AI Analyses Generated',
-                                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
-                              ),
-                              Text(
-                                appState.isPro 
-                                    ? '${appState.freeAnalysesUsed} / Unlimited' 
-                                    : '${appState.freeAnalysesUsed} / ${MonetizationService.maxFreeAnalysesPerMonth}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                            children: const [
+                              Icon(Icons.auto_awesome, color: Colors.amberAccent, size: 16),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Custom AI Focus Notification Routines',
+                                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: appState.isPro 
-                                  ? 1.0 
-                                  : (appState.freeAnalysesUsed / MonetizationService.maxFreeAnalysesPerMonth).clamp(0.0, 1.0),
-                              backgroundColor: Colors.white.withValues(alpha: 0.2),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                appState.isPro 
-                                    ? Colors.greenAccent 
-                                    : (appState.freeAnalysesUsed >= MonetizationService.maxFreeAnalysesPerMonth ? Colors.orangeAccent : Colors.white),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: const [
+                              Icon(Icons.palette_rounded, color: Colors.amberAccent, size: 16),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Exclusive Blossom Themes & Custom Profile Badges',
+                                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
                               ),
-                              minHeight: 6,
-                            ),
+                            ],
                           ),
                         ],
                       ),
