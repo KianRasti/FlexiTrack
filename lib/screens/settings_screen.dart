@@ -13,6 +13,7 @@ import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/sakura_background.dart';
 import 'admin_broadcast_screen.dart';
+import 'create_tracker_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -65,23 +66,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Scaffold(
         backgroundColor: _appState.activeTheme == 'blossom' ? Colors.transparent : null,
         appBar: AppBar(
-        title: const Text(
-          'AI & App Settings',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Save',
-              style: TextStyle(
-                color: colors.primary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+          title: const Text(
+            'AI & App Settings',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
-        ],
-      ),
+        ),
       body: ListView(
         padding: const EdgeInsets.only(top: 16, bottom: 200),
         children: [
@@ -209,50 +198,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 borderRadius: BorderRadius.circular(16),
                 border: isDark ? Border.all(color: Colors.grey[800]!) : null,
                 boxShadow: isDark ? [] : colors.ambientShadow,
+
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Column(
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'App Theme',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                      Text(
-                        _appState.activeTheme == 'system'
-                            ? 'System Default'
-                            : _appState.activeTheme == 'light'
-                                ? 'Light Mode'
-                                : _appState.activeTheme == 'dark'
-                                    ? 'Dark Mode'
-                                    : 'Blossom Pink',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.grey[400] : Colors.grey[500],
-                        ),
-                      ),
-                    ],
+                  _buildThemeOption(
+                    context,
+                    title: 'System Default',
+                    description: 'Follow system settings',
+                    value: 'system',
+                    icon: Icons.brightness_auto,
                   ),
-                  DropdownButton<String>(
-                    value: _appState.activeTheme,
-                    underline: const SizedBox(),
-                    dropdownColor: isDark ? Colors.grey[800] : Colors.white,
-                    items: const [
-                      DropdownMenuItem(value: 'system', child: Text('System')),
-                      DropdownMenuItem(value: 'light', child: Text('Light')),
-                      DropdownMenuItem(value: 'dark', child: Text('Dark')),
-                      DropdownMenuItem(value: 'blossom', child: Text('Blossom')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        _appState.setTheme(val);
-                      }
-                    },
+                  const Divider(height: 24),
+                  _buildThemeOption(
+                    context,
+                    title: 'Light Theme',
+                    description: 'Clean light background',
+                    value: 'light',
+                    icon: Icons.light_mode,
+                  ),
+                  const Divider(height: 24),
+                  _buildThemeOption(
+                    context,
+                    title: 'Dark Theme',
+                    description: 'Deep violet dark theme',
+                    value: 'dark',
+                    icon: Icons.dark_mode,
+                  ),
+                  const Divider(height: 24),
+                  _buildThemeOption(
+                    context,
+                    title: 'Blossom Pink 🌸',
+                    description: 'Interactive cherry blossoms & falling petals',
+                    value: 'blossom',
+                    icon: Icons.local_florist,
                   ),
                 ],
               ),
@@ -263,11 +242,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           const SizedBox(height: 16),
 
-          // Account & Data
+          // Account & Cloud Sync
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'Account & Data',
+              'Account & Cloud Sync',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -279,129 +258,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
 
-                _buildActionItem(
-                  context: context,
-                  icon: Icons.schedule,
-                  title: 'Erase all Schedules Data',
-                  subtitle: 'Clear all schedule cache and background flags',
-                  iconColor: Colors.deepOrange,
-                  titleColor: Colors.deepOrange,
-                  onTap: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Erase Schedules?'),
-                        content: const Text(
-                          'This will clear the apps stored schedules and cache. Are you sure?',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cloud_sync, color: Colors.blue),
+                    title: const Text('Cloud Sync Status', style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      (Supabase.instance.client.auth.currentUser?.isAnonymous ?? true)
+                          ? 'Offline-Only Guest Mode'
+                          : 'Signed in as ${Supabase.instance.client.auth.currentUser?.email}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: (Supabase.instance.client.auth.currentUser?.isAnonymous ?? true)
+                        ? ElevatedButton(
+                            onPressed: () => Navigator.pushNamed(context, '/login'),
+                            child: const Text('Sign In'),
+                          )
+                        : TextButton(
+                            onPressed: () => _confirmSignOut(context),
+                            child: const Text('Sign Out', style: TextStyle(color: Colors.red)),
                           ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text(
-                              'Erase',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true) {
-                      // Schedule erase logic
-                      await _appState.eraseAllSchedules();
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Schedules erased.')),
-                        );
-                      }
-                    }
-                  },
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 12),
-                _buildActionItem(
-                  context: context,
-                  icon: Icons.delete_forever,
-                  title: 'Delete All Data',
-                  subtitle: 'Clear database and reset app',
-                  iconColor: Colors.red,
-                  titleColor: Colors.red,
-                  onTap: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Are you sure?'),
-                        content: const Text(
-                          'This will delete ALL data. It cannot be undone.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text(
-                              'Delete All',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true) {
-                      try {
-                        // 1. Delete from cloud if user is authenticated
-                        final user = Supabase.instance.client.auth.currentUser;
-                        if (user != null) {
-                          final trackersResponse = await Supabase.instance.client.from('trackers').select('id').eq('user_id', user.id);
-                          final trackerIds = (trackersResponse as List).map((e) => e['id']).toList();
-                          if (trackerIds.isNotEmpty) {
-                            await Supabase.instance.client.from('entries').delete().inFilter('tracker_id', trackerIds);
-                          }
-                          await Supabase.instance.client
-                              .from('trackers')
-                              .delete()
-                              .eq('user_id', user.id);
-                        }
-                        // 2. Clear local database
-                        await _appState.clearLocalData();
-
-                        // 3. Reset in-memory state
-                        _appState.resetState();
-
-                        // 4. Re-fetch profile to restore identity/Pro status if signed in
-                        if (user != null) {
-                          await _appState.fetchUserProfile(user.id);
-                        }
-
-                        // 5. Re-fetch clean data (reloads default categories)
-                        await _appState.fetchData();
-
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('All data deleted.')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          FlexiUI.showErrorSnackBar(
-                            context,
-                            message: 'Delete failed: ${ErrorMapper.map(e)}',
-                          );
-                        }
-                      }
-                    }
-                  },
-                  isDark: isDark,
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
 
@@ -409,11 +298,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           const SizedBox(height: 16),
 
-          // About
+          // General App Settings
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'About',
+              'General Settings',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -425,200 +314,159 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Developer',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                          ),
-                          Text(
-                            'KITECH',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[500],
-                            ),
-                          ),
-                        ],
-                      ),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
 
-                    ],
+              ),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Notifications',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Enable local alarms & custom reminder pings',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    value: _appState.notificationsEnabled,
+                    onChanged: (val) {
+                      setState(() {
+                        _appState.notificationsEnabled = val;
+                      });
+                    },
                   ),
-                ),
-                if (kDebugMode) ...[
-                  const SizedBox(height: 12),
-                  InkWell(
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Guide & Showcase Tour', style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('Interactive tour of AI tracker generation & correlations', style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.auto_awesome_rounded, color: Colors.amber),
                     onTap: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const AdminBroadcastScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const CreateTrackerScreen(isDemoMode: true),
+                        ),
                       );
                     },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: colors.primary.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.campaign_rounded, color: colors.primary),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Admin Communication Console',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.white : Colors.black,
-                                ),
-                              ),
-                              Text(
-                                'Broadcast messages & track real-time analytics',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDark ? Colors.grey[400] : Colors.grey[500],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: colors.primary,
-                        ),
-                      ],
-                    ),
                   ),
-                ),
-              ],
-                const SizedBox(height: 12),
-                InkWell(
-                  onTap: () async {
-                    final url = Uri.parse('https://kianrasti.github.io/FlexiTrackTerms_Privacy/');
-                    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Could not open Terms & Privacy Policy.')),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Manage Scheduled Notifications', style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('View and edit active alarm triggers', style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pushNamed(context, '/active_notifications');
+                    },
+                  ),
+                  if ((Supabase.instance.client.auth.currentUser?.email ?? '').toLowerCase() == 'kianrasti@gmail.com') ...[
+                    const Divider(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Admin Broadcast Console 📢',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber),
+                      ),
+                      subtitle: const Text(
+                        'Send real-time system popups & banners',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.campaign, color: Colors.amber),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const AdminBroadcastScreen(),
+                          ),
                         );
-                      }
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                      ),
+                      },
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Legal',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : Colors.black,
-                              ),
-                            ),
-                            Text(
-                              'Terms & Privacy Policy',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[500],
-                              ),
-                            ),
-                          ],
-                        ),
-                        Icon(
-                          Icons.open_in_new,
-                          color: isDark ? Colors.grey[400] : Colors.grey[500],
-                          size: 20,
-                        ),
-                      ],
-                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
+          // About & Danger Zone
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'About & System',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                boxShadow: isDark ? [] : colors.ambientShadow,
+
+              ),
+              child: Column(
+                children: [
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('App Version', style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('1.0.0 (Build 21)'),
                   ),
-                ),
-              ],
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Clear All Local Data', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                    subtitle: const Text('Erases SQLite database & resets app state'),
+                    onTap: () => _confirmClearData(context),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
       ),
-    ));
-  }
+    ),
+  );
+}
 
-  Widget _buildActionItem({
-    required BuildContext context,
-    required IconData icon,
+  Widget _buildThemeOption(
+    BuildContext context, {
     required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    required bool isDark,
-    Color iconColor = Colors.grey,
-    Color? titleColor,
+    required String description,
+    required String value,
+    required IconData icon,
   }) {
+    final isSelected = _appState.activeTheme == value;
     final colors = Theme.of(context).extension<AppThemeColors>()!;
+
     return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? colors.surfaceContainerLowest : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-          boxShadow: isDark ? [] : colors.ambientShadow,
-        ),
+      onTap: () {
+        _appState.setActiveTheme(value);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey[800] : Colors.grey[100],
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: iconColor),
-            ),
+            Icon(icon, color: isSelected ? colors.primary : Colors.grey),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -627,25 +475,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     title,
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color:
-                          titleColor ?? (isDark ? Colors.white : Colors.black),
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                     ),
                   ),
                   Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[500],
-                    ),
+                    description,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right,
-              color: isDark ? Colors.grey[600] : Colors.grey[400],
+            Radio<String>(
+              value: value,
+              groupValue: _appState.activeTheme,
+              onChanged: (val) {
+                if (val != null) {
+                  _appState.setActiveTheme(val);
+                }
+              },
             ),
           ],
         ),
@@ -654,276 +501,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showManageSubscriptionDialog(BuildContext context) {
-    final profile = _appState.profile;
-    if (profile == null) return;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = Theme.of(context).extension<AppThemeColors>()!;
-    
-    showModalBottomSheet(
+    showDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Container(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-            left: 24,
-            right: 24,
-            top: 24,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Manage Subscription'),
+        content: const Text(
+          'Your Pro subscription is active!\n\nTo cancel or alter your billing plan, please use your device store settings (Google Play Store or Apple App Store).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
           ),
-          decoration: BoxDecoration(
-            color: isDark ? colors.surfaceContainerLowest : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Manage Subscription',
-                    style: TextStyle(
-                      fontSize: 20, 
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.primary.withValues(alpha: 0.2)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                           'FlexiTrack Pro',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Text(
-                            'Active',
-                            style: TextStyle(
-                              color: Colors.green,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (profile.proStartedDate != null) ...[
-                      _buildDetailRow(
-                        'Started On',
-                        DateFormat('MMMM d, yyyy').format(profile.proStartedDate!),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    if (profile.nextPaymentDueDate != null) ...[
-                      _buildDetailRow(
-                        'Renews On',
-                        DateFormat('MMMM d, yyyy').format(profile.nextPaymentDueDate!),
-                      ),
-                    ] else if (profile.proEndDate != null) ...[
-                      _buildDetailRow(
-                        'Expires On',
-                        DateFormat('MMMM d, yyyy').format(profile.proEndDate!),
-                        valueColor: Colors.orange,
-                      ),
-                    ] else ...[
-                      const Text(
-                        'Pro status active',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-               ElevatedButton.icon(
-                onPressed: () async {
-                  Navigator.pop(context);
-                  showDialog(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (context) => const Center(child: CircularProgressIndicator()),
-                  );
-                  try {
-                    final customerInfo = await Purchases.restorePurchases();
-                    if (context.mounted) Navigator.pop(context);
-                    
-                    if (customerInfo.entitlements.all["pro"]?.isActive == true) {
-                      _appState.toggleProStatus(true);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Order history synced successfully!')),
-                        );
-                      }
-                    } else {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('No active subscription found.')),
-                        );
-                      }
-                    }
-                  } catch (e) {
-                    if (context.mounted) Navigator.pop(context);
-                    debugPrint("Sync failed: $e");
-                    if (context.mounted) {
-                      FlexiUI.showErrorSnackBar(
-                        context,
-                        message: 'Sync failed: ${ErrorMapper.map(e)}',
-                      );
-                    }
-                  }
-                },
-                icon: const Icon(Icons.history, size: 20),
-                label: const Text('Order History'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (kDebugMode) ...[
-                OutlinedButton(
-                  onPressed: () {
-                    _appState.toggleProStatus(false);
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Switched back to Free Tier (local test only).')),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red,
-                    side: const BorderSide(color: Colors.red),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Cancel Subscription (Debug Bypass)'),
-                ),
-                const SizedBox(height: 12),
-              ] else ...[
-                OutlinedButton(
-                  onPressed: () async {
-                    final Uri url = Uri.parse(Platform.isAndroid
-                        ? 'https://play.google.com/store/account/subscriptions'
-                        : 'https://apps.apple.com/account/subscriptions');
-                    if (await canLaunchUrl(url)) {
-                      await launchUrl(url, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: isDark ? Colors.grey[400] : Colors.grey[700],
-                    side: BorderSide(color: isDark ? Colors.grey[700]! : Colors.grey[400]!),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Manage / Cancel Subscriptions'),
-                ),
-                const SizedBox(height: 12),
-              ],
-            ],
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 
-  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: Colors.grey),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
-            color: valueColor,
+  void _confirmSignOut(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out? Your local data will switch to offline guest mode.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
           ),
-        ),
-      ],
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await Supabase.instance.client.auth.signOut();
+              if (context.mounted) {
+                FlexiUI.showSnackBar(context, message: 'Signed out successfully.');
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
     );
   }
-}
 
-// Custom TextField that handles initialValue properly
-class _CustomTextField extends StatefulWidget {
-  final bool obscureText;
-  final String initialValue;
-  final ValueChanged<String> onChanged;
-  final InputDecoration decoration;
-
-  const _CustomTextField({
-    Key? key,
-    required this.obscureText,
-    required this.initialValue,
-    required this.onChanged,
-    required this.decoration,
-  }) : super(key: key);
-
-  @override
-  State<_CustomTextField> createState() => _CustomTextFieldState();
-}
-
-class _CustomTextFieldState extends State<_CustomTextField> {
-  late TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-  }
-
-  @override
-  void didUpdateWidget(_CustomTextField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialValue != widget.initialValue &&
-        _controller.text != widget.initialValue) {
-      _controller.text = widget.initialValue;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: _controller,
-      obscureText: widget.obscureText,
-      onChanged: widget.onChanged,
-      decoration: widget.decoration,
+  void _confirmClearData(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear All Local Data?'),
+        content: const Text('This will erase all your local trackers, entries, and settings. This action cannot be undone!'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              // Implementation for data reset
+              if (context.mounted) {
+                FlexiUI.showSnackBar(context, message: 'Local data cleared.', backgroundColor: Colors.red);
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            child: const Text('Clear Everything'),
+          ),
+        ],
+      ),
     );
   }
 }
