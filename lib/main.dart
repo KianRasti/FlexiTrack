@@ -95,6 +95,16 @@ class FlexiTrackApp extends StatelessWidget {
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
           scrollBehavior: const AppScrollBehavior(),
+          builder: (context, child) {
+            final mediaQueryData = MediaQuery.of(context);
+            final clampedScale = mediaQueryData.textScaler.scale(1.0).clamp(0.85, 1.25);
+            return MediaQuery(
+              data: mediaQueryData.copyWith(
+                textScaler: TextScaler.linear(clampedScale),
+              ),
+              child: child!,
+            );
+          },
           home: ShowCaseWidget(builder: (context) => const MainLayout()),
         );
       },
@@ -284,6 +294,12 @@ class _MainLayoutState extends State<MainLayout> {
       developer.log('Error checking notification app launch: $e', name: 'Notif');
     }
 
+    final hasPromptedName = prefs.getBool('has_prompted_user_name') ?? false;
+    if (!hasPromptedName && mounted) {
+      await _showInitialNamePromptDialog();
+      await prefs.setBool('has_prompted_user_name', true);
+    }
+
     final hasChosenTheme = prefs.getBool('has_chosen_initial_theme') ?? false;
     if (!hasChosenTheme && mounted) {
       await _showThemeSelectionDialog();
@@ -306,6 +322,100 @@ class _MainLayoutState extends State<MainLayout> {
       );
       await prefs.setBool('is_first_launch', false);
     }
+  }
+
+  Future<void> _showInitialNamePromptDialog() async {
+    final appState = Provider.of<AppState>(context, listen: false);
+    final prefs = await SharedPreferences.getInstance();
+    final nameController = TextEditingController();
+
+    final currentName = appState.getDisplayName();
+    if (!currentName.toLowerCase().startsWith('user') && currentName != 'Guest User' && currentName != 'Guest') {
+      nameController.text = currentName;
+    }
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) {
+        final colors = Theme.of(context).extension<AppThemeColors>()!;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        return PopScope(
+          canPop: false,
+          child: Dialog(
+            backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colors.primary.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.waving_hand_rounded, size: 36, color: colors.primary),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Welcome to FlexiTrack! 👋',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: -0.5),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'What should we call you?',
+                    style: TextStyle(fontSize: 14, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: nameController,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      hintText: 'Enter your name (e.g. Alex)',
+                      filled: true,
+                      fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey[100],
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                      prefixIcon: const Icon(Icons.person_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final input = nameController.text.trim();
+                        final finalName = input.isNotEmpty ? input : 'Friend';
+                        await appState.updateProfile(newDisplayName: finalName);
+                        await prefs.setBool('has_prompted_user_name', true);
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.primary,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text('Save & Continue', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _showThemeSelectionDialog() async {

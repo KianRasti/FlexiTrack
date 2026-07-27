@@ -18,8 +18,13 @@ import '../widgets/flexi_error_ui.dart';
 
 class TrackerViewScreen extends StatefulWidget {
   final Tracker tracker;
+  final bool isDemoTour;
 
-  const TrackerViewScreen({Key? key, required this.tracker}) : super(key: key);
+  const TrackerViewScreen({
+    Key? key,
+    required this.tracker,
+    this.isDemoTour = false,
+  }) : super(key: key);
 
   @override
   State<TrackerViewScreen> createState() => _TrackerViewScreenState();
@@ -32,6 +37,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   bool _submitting = false;
   final Map<String, dynamic> _formData = {};
   DateTime _entryDate = DateTime.now(); // Custom entry date
+  int _tourStep = 1;
 
   // For charts
   String _chartType = 'line';
@@ -45,6 +51,11 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     _tracker = widget.tracker;
     _fetchData();
     _loadFieldColors();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<AppState>().markTrackerAsOpened(_tracker.id);
+      }
+    });
   }
 
   Future<void> _loadFieldColors() async {
@@ -187,7 +198,6 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           .where((f) =>
               f.type == TrackerFieldType.number ||
               f.type == TrackerFieldType.slider ||
-              f.type == TrackerFieldType.boolean ||
               f.type == TrackerFieldType.duration)
           .toList();
 
@@ -477,6 +487,46 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         }
       }
 
+      if (widget.isDemoTour) {
+        final mockEntry = Entry(
+          id: 'demo_entry_${DateTime.now().millisecondsSinceEpoch}',
+          trackerId: _tracker.id,
+          values: processedData,
+          createdAt: _entryDate,
+        );
+        setState(() {
+          _entries.insert(0, mockEntry);
+          _formData.clear();
+          _submitting = false;
+        });
+        final isBlossom = appState.activeTheme == 'blossom';
+        final questMsg = isBlossom
+            ? '🦋 Blossom Quest Advanced! Flower 1/7 bloomed! (Streak: 1 Day Active)'
+            : '🚀 Quest Progress Advanced! Planet 1/7 unlocked! (Streak: 1 Day Active)';
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: colors.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    questMsg,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        return;
+      }
+
       final newlyUnlocked = await appState.logDailyEntry(
         _tracker.id,
         processedData,
@@ -491,13 +541,34 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         _showAchievementUnlockedDialog(context, newlyUnlocked, colors, isDark);
       }
 
-      // Scheduled notifications via NotificationService.syncTrackerNotifications
-      // handle reminders automatically — no manual trigger needed on entry save.
-
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Entry saved!')));
+        final isBlossom = appState.activeTheme == 'blossom';
+        final streak = appState.dailyStreak;
+        final daysInLevel = streak == 0 ? 1 : ((streak - 1) % 7) + 1;
+        final questMsg = isBlossom
+            ? '🦋 Blossom Quest Advanced! Flower $daysInLevel/7 bloomed! (Streak: $streak Days)'
+            : '🚀 Quest Progress Advanced! Planet $daysInLevel/7 unlocked! (Streak: $streak Days)';
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: colors.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    questMsg,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -529,6 +600,16 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           _tracker = refreshedTracker;
         });
         await appState.fetchData();
+        final plottableFields = _tracker.fields
+            .where((f) =>
+                f.type == TrackerFieldType.number ||
+                f.type == TrackerFieldType.slider ||
+                f.type == TrackerFieldType.duration)
+            .toList();
+
+        if (_selectedChartFields.isEmpty && plottableFields.isNotEmpty) {
+          _selectedChartFields = [plottableFields.first.id];
+        }
       }
     }
   }
@@ -539,6 +620,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
     final revEntries = _entries.reversed.toList();
     final Map<String, Map<String, dynamic>> grouped = {};
+    final Map<String, Map<String, int>> fieldCounts = {};
 
     // Find if the schema has a dedicated date or datetime field
     String? dateFieldId;
@@ -578,8 +660,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
       if (!grouped.containsKey(groupKey)) {
         grouped[groupKey] = {'label': groupKey};
+        fieldCounts[groupKey] = {};
         for (var fieldId in _selectedChartFields) {
           grouped[groupKey]![fieldId] = 0.0;
+          fieldCounts[groupKey]![fieldId] = 0;
         }
       }
 
@@ -596,6 +680,26 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         }
         grouped[groupKey]![fieldId] =
             (grouped[groupKey]![fieldId] as double) + numVal;
+        fieldCounts[groupKey]![fieldId] =
+            (fieldCounts[groupKey]![fieldId] ?? 0) + 1;
+      }
+    }
+
+    // Post-process slider fields to compute daily average and clamp within [min, max]
+    for (var groupKey in grouped.keys) {
+      for (var fieldId in _selectedChartFields) {
+        final field = _tracker.fields.firstWhere(
+          (f) => f.id == fieldId,
+          orElse: () => TrackerField(id: fieldId, label: '', type: TrackerFieldType.number),
+        );
+        if (field.type == TrackerFieldType.slider) {
+          final total = grouped[groupKey]![fieldId] as double;
+          final count = fieldCounts[groupKey]?[fieldId] ?? 1;
+          final avg = count > 0 ? total / count : total;
+          final minVal = field.minValue ?? 0.0;
+          final maxVal = field.maxValue ?? 10.0;
+          grouped[groupKey]![fieldId] = avg.clamp(minVal, maxVal);
+        }
       }
     }
 
@@ -1244,10 +1348,17 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Stack(
         children: [
-          _buildGoalSection(colors, isDark),
+          ListView(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: widget.isDemoTour ? 160 : 16,
+              bottom: 16,
+            ),
+            children: [
+              _buildGoalSection(colors, isDark),
           const SizedBox(height: 16),
           // Basic Chart Placeholder or Implementation
           if (_entries.isNotEmpty && plottableFields.isNotEmpty) ...[
@@ -1825,8 +1936,94 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           const SizedBox(height: 48),
         ],
       ),
-    );
-  }
+      if (widget.isDemoTour) ...[
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: true,
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.35),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 10,
+          left: 16,
+          right: 16,
+          child: Material(
+            elevation: 10,
+            borderRadius: BorderRadius.circular(16),
+            color: Colors.indigo[900]?.withValues(alpha: 0.98) ?? Colors.indigo,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.stars_rounded, color: Colors.amber, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Interactive Guided Tour • Step $_tourStep/4',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13.5),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _tourStep == 1
+                        ? '1️⃣ Form Inputs: Adjust your metric values (like Energy slider or Workout checkbox) and tap "Save Entry" below to log data.'
+                        : _tourStep == 2
+                            ? '2️⃣ Target Goals: Tap "Set a Goal" or the Golden Trophy 🏆 icon in the top header to set your daily logging goal for bonus coin rewards!'
+                            : _tourStep == 3
+                                ? '3️⃣ Charts & Trends: Switch between Line and Bar charts below to view your daily averages and trends.'
+                                : '🎉 Tour Completed! You now know how to build trackers, log entries, set goals, and analyze AI trends.',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.3),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (_tourStep < 4)
+                        ElevatedButton.icon(
+                          onPressed: () => setState(() => _tourStep++),
+                          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                          label: Text(_tourStep == 3 ? 'Finish Tour 🎉' : 'Next Step ➔', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.amber[700],
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        )
+                      else
+                        ElevatedButton.icon(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.check_circle_rounded, size: 16),
+                          label: const Text('Complete Tour', style: TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.green[600],
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    ],
+  ),
+);
+}
 
   Widget _buildGoalSection(AppThemeColors colors, bool isDark) {
     final activeGoals = _tracker.activeGoals;
@@ -2067,16 +2264,58 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     final endGoal = goal.endGoal;
     final int expectedLogs = (goal.targetFieldId == null || goal.goalMode == 'log_count') ? endGoal.toInt() : days;
 
+    String typeLabel = '';
+    switch (goal.activityType) {
+      case 'finance_savings':
+      case 'finance':
+        typeLabel = '💰 Financial Savings';
+        break;
+      case 'finance_debt':
+        typeLabel = '📉 Debt Cutback';
+        break;
+      case 'weight':
+        typeLabel = '⚖️ Weight Target';
+        break;
+      case 'muscle':
+        typeLabel = '🏋️ Muscle Building';
+        break;
+      case 'cardio':
+        typeLabel = '🏃 Endurance & Distance';
+        break;
+      case 'study':
+        typeLabel = '📚 Study & Learning';
+        break;
+      case 'mindfulness':
+        typeLabel = '🧘 Mindfulness & Sleep';
+        break;
+      case 'time_reduction':
+        typeLabel = '⏱️ Screen Time Cutback';
+        break;
+      case 'health':
+        typeLabel = '💧 Health & Hydration';
+        break;
+      case 'business':
+        typeLabel = '🚀 Business & Career';
+        break;
+      case 'creative':
+        typeLabel = '🎨 Creative Goal';
+        break;
+      default:
+        typeLabel = '🎯 Habit Goal';
+    }
+
     if (days < 7 || expectedLogs < 10) {
-      return 'Casual Goal (No Trophies)';
-    } else if (days <= 14 || expectedLogs <= 20) {
-      return 'Bronze Goal (Trophy Eligible)';
-    } else if (days <= 30 || expectedLogs <= 50) {
-      return 'Silver Goal (Trophy Eligible)';
-    } else if (days <= 90 || expectedLogs <= 150) {
-      return 'Gold Goal (Trophy Eligible)';
+      return '$typeLabel (Casual)';
+    } else if (goal.activityType.startsWith('finance') || goal.activityType == 'business') {
+      return '$typeLabel • 4 Milestones (5 Trophies)';
+    } else if (days <= 30) {
+      return '$typeLabel • Bronze Tier';
+    } else if (days <= 90) {
+      return '$typeLabel • Silver Tier';
+    } else if (days <= 180) {
+      return '$typeLabel • Gold Tier';
     } else {
-      return 'Elite Goal (Trophy Eligible)';
+      return '$typeLabel • Elite Tier';
     }
   }
 

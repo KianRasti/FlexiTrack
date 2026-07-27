@@ -41,11 +41,12 @@ class SubscriptionPage extends StatelessWidget {
                 style: TextStyle(fontSize: 16, color: Colors.grey),
               ),
               const SizedBox(height: 40),
-              _buildFeatureRow(context, Icons.cloud_done, 'Cloud Sync', 'Access your data on any device instantly.'),
-              _buildFeatureRow(context, Icons.inventory_2, 'Unlimited Trackers', 'Create and manage as many trackers as you need.'),
-              _buildFeatureRow(context, Icons.psychology, 'Unlimited AI', 'No more ads or daily limits for AI analysis.'),
-              _buildFeatureRow(context, Icons.security, 'Secure Backup', 'Your data is safely stored in our encrypted cloud.'),
-              _buildFeatureRow(context, Icons.analytics, 'Advanced Insights', 'Unlock monthly trends and deep-dive audits.'),
+              _buildFeatureRow(context, Icons.inventory_2_rounded, 'Unlimited Trackers', 'Create as many custom metric & habit trackers as you need without ad limits.'),
+              _buildFeatureRow(context, Icons.psychology_rounded, 'Unlimited AI Insights', 'Instant multi-tracker correlation reports with zero ad delays or caps.'),
+              _buildFeatureRow(context, Icons.cloud_done_rounded, 'Encrypted Cloud Sync', 'Seamless bi-directional sync across all your devices via Supabase.'),
+              _buildFeatureRow(context, Icons.block_rounded, 'Zero Ad Interruptions', 'Enjoy a pure, completely ad-free experience across the entire app.'),
+              _buildFeatureRow(context, Icons.palette_rounded, 'All Themes & Visuals', 'Full access to all aesthetics including Blossom Pink 🌸 animations.'),
+              _buildFeatureRow(context, Icons.auto_awesome_rounded, 'Priority AI Generation', 'Instant tracker schema generation and priority trend audits.'),
               const SizedBox(height: 48),
               if (appState.isPro)
                 Column(

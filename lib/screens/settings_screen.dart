@@ -13,6 +13,7 @@ import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/sakura_background.dart';
 import 'admin_broadcast_screen.dart';
+import 'create_tracker_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -65,23 +66,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Scaffold(
         backgroundColor: _appState.activeTheme == 'blossom' ? Colors.transparent : null,
         appBar: AppBar(
-        title: const Text(
-          'AI & App Settings',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Save',
-              style: TextStyle(
-                color: colors.primary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+          title: const Text(
+            'AI & App Settings',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
-        ],
-      ),
+        ),
       body: ListView(
         padding: const EdgeInsets.only(top: 16, bottom: 200),
         children: [
@@ -524,6 +513,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ],
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CreateTrackerScreen(isDemoMode: true),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Interactive App Demo Tour 🚀',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : Colors.black,
+                              ),
+                            ),
+                            Text(
+                              'Replay the guided interactive demo tour & feature tutorial',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? Colors.grey[400] : Colors.grey[500],
+                              ),
+                            ),
+                          ],
+                        ),
+                        Icon(
+                          Icons.play_circle_fill_rounded,
+                          color: colors.primary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 InkWell(
                   onTap: () async {

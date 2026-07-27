@@ -241,7 +241,17 @@ class RemoteBroadcastService {
     IconData typeIcon,
     Color typeColor,
   ) {
-    ScaffoldMessenger.of(context).showMaterialBanner(
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    scaffoldMessenger.clearMaterialBanners();
+
+    Timer? autoDismissTimer;
+    autoDismissTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (context.mounted) {
+        scaffoldMessenger.hideCurrentMaterialBanner();
+      }
+    });
+
+    scaffoldMessenger.showMaterialBanner(
       MaterialBanner(
         elevation: 6,
         padding: const EdgeInsets.all(16),
@@ -275,17 +285,20 @@ class RemoteBroadcastService {
           ],
         ),
         actions: [
-          TextButton(
+          IconButton(
             onPressed: () {
-              ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+              autoDismissTimer?.cancel();
+              scaffoldMessenger.hideCurrentMaterialBanner();
               logBroadcastDismiss(broadcast.id);
             },
-            child: const Text('Dismiss'),
+            icon: const Icon(Icons.close_rounded, size: 20),
+            tooltip: 'Close',
           ),
           if (broadcast.actionLabel != null && broadcast.actionLabel!.isNotEmpty)
             ElevatedButton(
               onPressed: () async {
-                ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+                autoDismissTimer?.cancel();
+                scaffoldMessenger.hideCurrentMaterialBanner();
                 await logBroadcastClick(broadcast.id);
                 if (broadcast.actionUrl != null && broadcast.actionUrl!.isNotEmpty) {
                   final uri = Uri.parse(broadcast.actionUrl!);

@@ -7,30 +7,49 @@ import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
-import '../widgets/analysis_history_modal.dart';
 import '../utils/constants.dart';
 import '../services/ad_service.dart';
-import '../services/monetization_service.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../utils/string_utils.dart';
 import '../widgets/sakura_background.dart';
 import '../widgets/app_scrollable_container.dart';
+import '../widgets/spotlight_chalk_overlay.dart';
 
 class AnalysisScreen extends StatefulWidget {
-  const AnalysisScreen({Key? key}) : super(key: key);
+  final bool isDemoMode;
+  const AnalysisScreen({Key? key, this.isDemoMode = false}) : super(key: key);
 
   @override
   State<AnalysisScreen> createState() => _AnalysisScreenState();
 }
 
 class _AnalysisScreenState extends State<AnalysisScreen> {
+  final GlobalKey _refreshBtnKey = GlobalKey();
   String _timeRange = "30d";
   bool _loading = false;
   Map<String, dynamic>? _analysis;
   DateTime? _analysisDate;
   bool _showDeepDive = false;
+
+  void _runDemoAnalysis() {
+    setState(() {
+      _loading = false;
+      _analysisDate = DateTime.now();
+      _analysis = {
+        'summary': '### 🤖 AI Multi-Metric Correlation Report (Demo)\n\n'
+            '**Key Insight Identified:**\n'
+            'Your recorded **Energy Level ≥ 7** directly predicts a **35% increase in Focus & Habit Streak**.\n\n'
+            '**Detailed Breakdown:**\n'
+            '* **Sleep & Morning Energy:** Sleeping 7.5+ hours produces peak morning energy.\n'
+            '* **Habit Completion:** 85% of workouts were logged on high-energy days.\n'
+            '* **Actionable Tip:** Schedule high-priority tasks between 9:00 AM and 11:30 AM.',
+        'correlation_matrix': {'Energy Level': 0.85, 'Workout': 0.72},
+        'created_at': DateTime.now().toIso8601String(),
+      };
+    });
+  }
 
   Future<void> _handleAnalysisRequest(BuildContext context, VoidCallback onGranted) async {
     final appState = Provider.of<AppState>(context, listen: false);
@@ -134,7 +153,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           ElevatedButton.icon(
             onPressed: () async {
               Navigator.pop(ctx);
-              final bool adSuccess = await AdService.instance.showRewardedAd(
+              await AdService.instance.showRewardedAd(
                 onRewardEarned: () {
                   appState.logAdWatched('ai_analysis_unlimited');
                 },
@@ -358,52 +377,66 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final appState = Provider.of<AppState>(context);
 
-    // Sync displayed analysis with the latest generated analysis in AppState
-    if (appState.overallAnalyses.isNotEmpty) {
-      final latest = appState.overallAnalyses.first;
-      try {
-        _analysis = jsonDecode(latest.analysisData);
-        _analysisDate = latest.createdAt;
-      } catch (e) {
-        debugPrint("Error decoding latest analysis in build: $e");
+    // Sync displayed analysis with the latest generated analysis in AppState (only if not in demo mode)
+    if (!widget.isDemoMode) {
+      if (appState.overallAnalyses.isNotEmpty) {
+        final latest = appState.overallAnalyses.first;
+        try {
+          _analysis = jsonDecode(latest.analysisData);
+          _analysisDate = latest.createdAt;
+        } catch (e) {
+          debugPrint("Error decoding latest analysis in build: $e");
+        }
+      } else {
+        _analysis = null;
+        _analysisDate = null;
       }
-    } else {
-      _analysis = null;
-      _analysisDate = null;
     }
 
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
       child: Scaffold(
-        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : null,
+        backgroundColor: appState.activeTheme == 'blossom' ? Colors.transparent : (isDark ? colors.surfaceContainerLowest : Colors.white),
         appBar: AppBar(
-        title: const Text(
-          'Analysis',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        actions: [
-          IconButton(
-            icon: _loading
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-            onPressed: _loading
-                ? null
-                : () {
-                    _handleAnalysisRequest(context, () {
-                      _fetchAndAnalyze(_timeRange, force: true);
-                    });
-                  },
+          title: const Text(
+            'AI Analysis & Correlations',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildTimeRangeButtons(),
+          actions: [
+            IconButton(
+              key: _refreshBtnKey,
+              icon: _loading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+              onPressed: _loading
+                  ? null
+                  : () {
+                      if (widget.isDemoMode) {
+                        _runDemoAnalysis();
+                      } else {
+                        _handleAnalysisRequest(context, () {
+                          _fetchAndAnalyze(_timeRange, force: true);
+                        });
+                      }
+                    },
+            ),
+          ],
+        ),
+        body: Stack(
+          children: [
+            ListView(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: widget.isDemoMode ? 160 : 16,
+                bottom: 24,
+              ),
+              children: [
+                _buildTimeRangeButtons(),
           const SizedBox(height: 24),
 
           if (_loading)
@@ -923,6 +956,34 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             ),
         ],
       ),
-    ));
+      if (widget.isDemoMode)
+        SpotlightChalkOverlay(
+          targetKey: _analysis == null ? _refreshBtnKey : null,
+          spotlightRadius: 20.0,
+          spotlightPadding: 6.0,
+          chalkColor: Colors.amberAccent,
+          title: 'Interactive AI Correlation Demo Tour',
+          description: _analysis == null
+              ? 'Step 1: Tap the REAL Refresh icon (🔄) highlighted in the top app bar to run the AI correlation analysis!'
+              : 'Step 2: AI Multi-Metric Correlation Report generated! Scroll down to inspect habit insights or close to complete.',
+          onClose: () => Navigator.pop(context, true),
+          actionWidget: _analysis != null
+              ? ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(context, true),
+                  icon: const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text('Complete AI Guide & Return to Onboarding ➔', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.purple[950],
+                    minimumSize: const Size.fromHeight(38),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                )
+              : null,
+        ),
+      ],
+    ),
+  ),
+);
   }
 }

@@ -227,7 +227,7 @@ class _LogHistoryScreenState extends State<LogHistoryScreen> {
                         child: const Icon(Icons.delete, color: Colors.white),
                       ),
                       confirmDismiss: (direction) async {
-                        bool confirm = await showDialog(
+                        final bool? confirm = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
                             title: const Text('Delete Entry?'),

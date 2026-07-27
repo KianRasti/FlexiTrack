@@ -909,7 +909,8 @@ class LocalDatabaseService implements BaseDatabaseService {
       }
 
       // 2. Main Milestones: based on difficulty class (activityType)
-      if (activityType == 'finance') {
+      final bool isHighDiffGoal = activityType.startsWith('finance') || activityType == 'business';
+      if (isHighDiffGoal) {
         // High Difficulty Road (4 Milestones: 25%, 50%, 75%, 100%)
         final steps = [0.25, 0.50, 0.75, 1.0];
         final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone', 'Diamond Milestone'];
@@ -1182,6 +1183,10 @@ class LocalDatabaseService implements BaseDatabaseService {
         } catch (_) {}
         final currentValue = double.tryParse(entryData[goalFieldId]?.toString() ?? '') ?? 0.0;
         
+        final startGoal = goalRow['start_goal'] != null ? (goalRow['start_goal'] as num).toDouble() : 0.0;
+        final endGoal = goalRow['end_goal'] != null ? (goalRow['end_goal'] as num).toDouble() : 0.0;
+        final bool isLosing = endGoal < startGoal;
+
         if (goalMode == 'accumulated_sum') {
           final allLogs = await db.query('entries', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
           double sum = 0;
@@ -1198,7 +1203,7 @@ class LocalDatabaseService implements BaseDatabaseService {
               sum += double.tryParse(data[goalFieldId]?.toString() ?? '') ?? 0.0;
             } catch (_) {}
           }
-          evalValues[goalFieldId] = sum;
+          evalValues[goalFieldId] = isLosing ? (startGoal - sum) : (startGoal + sum);
         } else {
           evalValues[goalFieldId] = currentValue;
         }

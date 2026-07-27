@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
@@ -178,7 +179,7 @@ class AppState extends ChangeNotifier {
       for (var entry in entries) {
         sum += double.tryParse(entry.values[goal.targetFieldId]?.toString() ?? '') ?? 0.0;
       }
-      final currentVal = start + sum;
+      final currentVal = isLosing ? (start - sum) : (start + sum);
       double ratio = 0.0;
       if (delta != 0.0) {
         ratio = isLosing 
@@ -200,9 +201,12 @@ class AppState extends ChangeNotifier {
         currentValueLabel: '$formattedVal / $formattedTarget ($label Total)',
       );
     } else {
-      final latestVal = entries.isNotEmpty
-          ? (double.tryParse(entries.first.values[goal.targetFieldId]?.toString() ?? '') ?? 0.0)
-          : start; // default to start if no logs yet
+      // 'target_value' (Current / Peak target value)
+      final hasLog = entries.isNotEmpty && entries.first.values.containsKey(goal.targetFieldId);
+      final double latestVal = hasLog 
+          ? (double.tryParse(entries.first.values[goal.targetFieldId]?.toString() ?? '') ?? start)
+          : start;
+          
       double ratio = 0.0;
       if (delta != 0.0) {
         ratio = isLosing 
@@ -221,7 +225,7 @@ class AppState extends ChangeNotifier {
           
       return QuestProgressInfo(
         progressRatio: ratio,
-        currentValueLabel: '$formattedVal / $formattedTarget ($label Latest)',
+        currentValueLabel: '$formattedVal / $formattedTarget ($label Current)',
       );
     }
   }
@@ -331,6 +335,18 @@ class AppState extends ChangeNotifier {
     return 'https://api.dicebear.com/9.x/avataaars/png?seed=$seed&size=340';
   }
 
+  int get dailyStreak {
+    int activeLoggedDays = 0;
+    if (_profile != null && _profile!.streakCount > 0) {
+      activeLoggedDays = _profile!.streakCount;
+    }
+    for (var t in trackers) {
+      activeLoggedDays = math.max(activeLoggedDays, t.totalLogs);
+      activeLoggedDays = math.max(activeLoggedDays, t.currentStreak);
+    }
+    return math.max(1, activeLoggedDays);
+  }
+
   String getDisplayName() {
     // Display name is the user-chosen in-app identity — always checked first
     if (_profile?.displayName != null && _profile!.displayName!.isNotEmpty) {
@@ -343,6 +359,14 @@ class AppState extends ChangeNotifier {
       return _userNameFallback;
     }
     return 'Guest';
+  }
+
+  String getFirstName() {
+    final name = getDisplayName().trim();
+    if (name.isEmpty || name.toLowerCase().startsWith('user') || name == 'Guest User' || name == 'Guest') {
+      return 'Friend';
+    }
+    return name.split(' ').first;
   }
 
   // profile getter is already defined at line 56
@@ -399,6 +423,7 @@ class AppState extends ChangeNotifier {
     });
 
     await _initializeAuth();
+    await _loadUnopenedTrackerIds();
     await loadSettings();
     await fetchData();
     // Load shop catalog in background after cold start
@@ -1028,7 +1053,53 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> addTracker({
+  String? newlyCreatedTrackerId;
+  Set<String> unopenedTrackerIds = {};
+
+  Future<void> _loadUnopenedTrackerIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      unopenedTrackerIds = (prefs.getStringList('unopened_tracker_ids') ?? []).toSet();
+    } catch (e) {
+      developer.log('Error loading unopened tracker IDs: $e', name: 'AppState');
+    }
+  }
+
+  Future<void> _saveUnopenedTrackerIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('unopened_tracker_ids', unopenedTrackerIds.toList());
+    } catch (e) {
+      developer.log('Error saving unopened tracker IDs: $e', name: 'AppState');
+    }
+  }
+
+  bool isTrackerUnopened(String trackerId) {
+    return unopenedTrackerIds.contains(trackerId);
+  }
+
+  Future<void> markTrackerAsOpened(String trackerId) async {
+    bool changed = false;
+    if (unopenedTrackerIds.contains(trackerId)) {
+      unopenedTrackerIds.remove(trackerId);
+      changed = true;
+    }
+    if (newlyCreatedTrackerId == trackerId) {
+      newlyCreatedTrackerId = null;
+      changed = true;
+    }
+    if (changed) {
+      await _saveUnopenedTrackerIds();
+      notifyListeners();
+    }
+  }
+
+  void clearNewlyCreatedTracker() {
+    newlyCreatedTrackerId = null;
+    notifyListeners();
+  }
+
+  Future<Tracker> addTracker({
     required String name,
     required String description,
     required List<TrackerField> fields,
@@ -1046,6 +1117,9 @@ class AppState extends ChangeNotifier {
     );
 
     trackers.insert(0, tracker);
+    newlyCreatedTrackerId = tracker.id;
+    unopenedTrackerIds.add(tracker.id);
+    _saveUnopenedTrackerIds().ignore();
     notifyListeners();
 
     try {
@@ -1061,11 +1135,20 @@ class AppState extends ChangeNotifier {
       } else {
         trackers.insert(0, dbTracker);
       }
+      newlyCreatedTrackerId = dbTracker.id;
+      unopenedTrackerIds.add(dbTracker.id);
+      _saveUnopenedTrackerIds().ignore();
       HapticFeedback.mediumImpact().ignore();
       await syncTrophyCount();
       notifyListeners();
+      return dbTracker;
     } catch (e) {
       trackers.removeWhere((t) => t.id == tracker.id);
+      unopenedTrackerIds.remove(tracker.id);
+      if (newlyCreatedTrackerId == tracker.id) {
+        newlyCreatedTrackerId = null;
+      }
+      _saveUnopenedTrackerIds().ignore();
       notifyListeners();
       developer.log('Failed to add tracker: $e', name: 'AppState');
       rethrow;
@@ -1443,52 +1526,22 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> incrementRoutineCount(Tracker tracker) async {
-    final updated = Tracker(
-      id: tracker.id,
-      name: tracker.name,
-      description: tracker.description,
-      fields: tracker.fields,
-      notificationRoutine: tracker.notificationRoutine,
-      notificationsEnabled: tracker.notificationsEnabled,
-      categoryId: tracker.categoryId,
-      pinned: tracker.pinned,
-      notificationType: tracker.notificationType,
-      customMsgText: tracker.customMsgText,
-      scheduledTime: tracker.scheduledTime,
-      sharableId: tracker.sharableId,
-      routinesGenerated: tracker.routinesGenerated,
+    final updated = tracker.copyWith(
       freeRoutinesGenerated: tracker.freeRoutinesGenerated + 1,
-      createdAt: tracker.createdAt,
     );
     await _updateTrackerInStateAndDb(updated);
   }
 
   Future<void> pinTracker(Tracker tracker) async {
-    final updated = Tracker(
-      id: tracker.id,
-      name: tracker.name,
-      description: tracker.description,
-      fields: tracker.fields,
-      notificationRoutine: tracker.notificationRoutine,
-      notificationsEnabled: tracker.notificationsEnabled,
-      categoryId: tracker.categoryId,
+    final updated = tracker.copyWith(
       pinned: !tracker.pinned,
-      createdAt: tracker.createdAt,
     );
     await _updateTrackerInStateAndDb(updated);
   }
 
   Future<void> toggleTrackerNotification(Tracker tracker, bool enabled) async {
-    final updated = Tracker(
-      id: tracker.id,
-      name: tracker.name,
-      description: tracker.description,
-      fields: tracker.fields,
-      notificationRoutine: tracker.notificationRoutine,
+    final updated = tracker.copyWith(
       notificationsEnabled: enabled,
-      categoryId: tracker.categoryId,
-      pinned: tracker.pinned,
-      createdAt: tracker.createdAt,
     );
     await _updateTrackerInStateAndDb(updated);
     
@@ -1504,16 +1557,9 @@ class AppState extends ChangeNotifier {
     for (int i = 0; i < trackers.length; i++) {
       final tracker = trackers[i];
       if (tracker.notificationRoutine != null || tracker.notificationsEnabled) {
-        final updated = Tracker(
-          id: tracker.id,
-          name: tracker.name,
-          description: tracker.description,
-          fields: tracker.fields,
+        final updated = tracker.copyWith(
           notificationRoutine: null, // Wipe the routine
           notificationsEnabled: false, // Turn off notifications
-          categoryId: tracker.categoryId,
-          pinned: tracker.pinned,
-          createdAt: tracker.createdAt,
         );
         trackers[i] = updated;
         try {

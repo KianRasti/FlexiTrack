@@ -85,9 +85,18 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
       if (existingGoal != null) {
         _loadGoalIntoForm(existingGoal);
       } else {
-        _goalMode = fieldId == null ? 'log_count' : 'accumulated_sum';
+        final appState = Provider.of<AppState>(context, listen: false);
+        double startVal = 0.0;
+        if (fieldId != null) {
+          final entries = appState.recentEntries.where((e) => e.trackerId == widget.tracker.id && e.values.containsKey(fieldId)).toList();
+          if (entries.isNotEmpty) {
+            final latest = double.tryParse(entries.first.values[fieldId]?.toString() ?? '');
+            if (latest != null) startVal = latest;
+          }
+        }
+        _goalMode = fieldId == null ? 'log_count' : (_activityType == 'finance' || _activityType == 'weight' ? 'target_value' : 'accumulated_sum');
         _goalController.text = fieldId == null ? '10' : '';
-        _startGoalController.text = '0';
+        _startGoalController.text = startVal % 1 == 0 ? startVal.toInt().toString() : startVal.toStringAsFixed(1);
         _daysController.text = '30';
       }
     });
@@ -198,36 +207,38 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
         : '';
 
     // Tier qualification: must meet BOTH timeline AND log count requirements
+    final bool isHighDiff = _activityType.startsWith('finance') || _activityType == 'business';
+
     if (days < 7 || expectedLogs < 10) {
       tierName = 'Casual Goal';
       tierDesc = 'Requires at least 7 days & 10 entries to earn Trophies.';
       trophies = 0;
       badgeColor = Colors.blueGrey;
-    } else if (_activityType == 'finance') {
-      // Finance always gets the high-difficulty 4-milestone road
-      tierName = 'Financial Roadmap';
-      tierDesc = '4 milestones: 25% → 50% → 75% → 100%.$directionLabel Earns up to 5 Trophies.';
+    } else if (isHighDiff) {
+      // Financial & Business goals get the high-difficulty 4-milestone roadmap
+      tierName = _activityType.contains('debt') ? 'Debt Reduction Roadmap' : 'Wealth & Business Roadmap';
+      tierDesc = '4 milestones: 25% → 50% → 75% → 100%.$directionLabel Earns up to 5 Trophies + streak rewards.';
       trophies = 5;
       badgeColor = Colors.teal;
     } else {
-      // Standard tier based on timeline length
+      // Standard tier based on timeline length & specialized goal type
       if (days >= 7 && days <= 30) {
-        tierName = 'Bronze Tier';
+        tierName = 'Bronze Tier Roadmap';
         tierDesc = '3 milestones at 35%, 70% & 100%.$directionLabel Earns up to 3 Trophies + weekly streak bonuses.';
         trophies = 3;
         badgeColor = const Color(0xFFCD7F32);
       } else if (days > 30 && days <= 90) {
-        tierName = 'Silver Tier';
+        tierName = 'Silver Tier Roadmap';
         tierDesc = '3 milestones at 35%, 70% & 100%.$directionLabel Earns up to 3 Trophies + weekly streak bonuses.';
         trophies = 3;
         badgeColor = const Color(0xFFC0C0C0);
       } else if (days > 90 && days <= 180) {
-        tierName = 'Gold Tier';
+        tierName = 'Gold Tier Roadmap';
         tierDesc = '3 milestones at 35%, 70% & 100%.$directionLabel Earns up to 3 Trophies + weekly streak bonuses.';
         trophies = 3;
         badgeColor = const Color(0xFFFFD700);
       } else {
-        tierName = 'Elite Tier';
+        tierName = 'Elite Tier Roadmap';
         tierDesc = '3 milestones at 35%, 70% & 100%.$directionLabel Earns up to 3 Trophies + weekly streak bonuses.';
         trophies = 3;
         badgeColor = Colors.purpleAccent;
@@ -619,7 +630,7 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
             const SizedBox(height: 20),
 
             Text(
-              'GOAL CATEGORY (AFFECTS DIFFICULTY & ROADMAP)',
+              'GOAL TYPE (DEFINES DYNAMIC TROPHY ROAD & MILESTONES)',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
@@ -629,23 +640,42 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              initialValue: _activityType,
+              initialValue: _activityType.isEmpty ? 'general' : _activityType,
               dropdownColor: widget.isDark ? const Color(0xFF1C1C1E) : Colors.white,
+              isExpanded: true,
               decoration: InputDecoration(
                 filled: true,
                 fillColor: widget.isDark ? Colors.grey[900] : Colors.grey[100],
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               ),
               items: const [
-                DropdownMenuItem(value: 'general', child: Text('Habit / General')),
-                DropdownMenuItem(value: 'weight', child: Text('Weight Loss / Gain')),
-                DropdownMenuItem(value: 'muscle', child: Text('Muscle Building')),
-                DropdownMenuItem(value: 'finance', child: Text('Financial / Savings')),
+                DropdownMenuItem(value: 'general', child: Text('🎯 Habit & Routine Consistency')),
+                DropdownMenuItem(value: 'finance_savings', child: Text('💰 Financial Savings & Wealth (High Difficulty)')),
+                DropdownMenuItem(value: 'finance_debt', child: Text('📉 Debt & Expense Cutback (High Difficulty)')),
+                DropdownMenuItem(value: 'weight', child: Text('⚖️ Weight Management (Loss / Gain)')),
+                DropdownMenuItem(value: 'muscle', child: Text('🏋️ Strength & Muscle Building')),
+                DropdownMenuItem(value: 'cardio', child: Text('🏃 Endurance, Distance & Running')),
+                DropdownMenuItem(value: 'study', child: Text('📚 Study, Reading & Skill Learning')),
+                DropdownMenuItem(value: 'mindfulness', child: Text('🧘 Mindfulness, Sleep & Meditation')),
+                DropdownMenuItem(value: 'time_reduction', child: Text('⏱️ Screen Time & Vice Reduction')),
+                DropdownMenuItem(value: 'health', child: Text('💧 Health, Water & Daily Nutrition')),
+                DropdownMenuItem(value: 'business', child: Text('🚀 Business & Career Projects (High Difficulty)')),
+                DropdownMenuItem(value: 'creative', child: Text('🎨 Creative Projects & Hobbies')),
+                DropdownMenuItem(value: 'custom', child: Text('⭐ Custom Personal Challenge')),
               ],
               onChanged: (val) {
                 if (val != null) {
-                  setState(() => _activityType = val);
+                  setState(() {
+                    _activityType = val;
+                    if (_selectedFieldId != null) {
+                      if (val == 'finance_debt' || val == 'time_reduction' || val == 'weight') {
+                        _goalMode = 'target_value';
+                      } else if (val == 'cardio' || val == 'study') {
+                        _goalMode = 'accumulated_sum';
+                      }
+                    }
+                  });
                 }
               },
             ),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import '../widgets/goal_configure_sheet.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import '../widgets/sakura_background.dart';
 import '../widgets/gamified_progress_card.dart';
+import '../widgets/home_summary_card.dart';
 import '../services/ai_service.dart';
 
 import '../services/telemetry_service.dart';
@@ -46,6 +48,23 @@ class _HomeScreenState extends State<HomeScreen> {
   late ConfettiController _confettiController;
   final List<OverlayEntry> _overlayEntries = [];
   final Set<String> _collapsedCategories = {};
+  String _currentSortMode = 'default';
+
+  String _getSortLabel(String mode) {
+    switch (mode) {
+      case 'most_used':
+        return 'Most Used';
+      case 'newest':
+        return 'Newly Created';
+      case 'alphabetical':
+        return 'Name (A-Z)';
+      case 'category':
+        return 'Category';
+      case 'default':
+      default:
+        return 'Smart Default';
+    }
+  }
 
   void _showCoinBurst(int earned) {
     HapticFeedback.heavyImpact();
@@ -152,13 +171,30 @@ class _HomeScreenState extends State<HomeScreen> {
           t.description.toLowerCase().contains(_searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     }).toList()..sort((a, b) {
-      final aHasGoal = a.hasGoal;
-      final bHasGoal = b.hasGoal;
-      if (aHasGoal != bHasGoal) {
-        return (bHasGoal ? 1 : 0).compareTo(aHasGoal ? 1 : 0);
+      // Pinned trackers ALWAYS appear at the very top across all sort modes
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+
+      if (_currentSortMode == 'most_used') {
+        final aProgress = math.max(a.totalLogs, a.currentStreak);
+        final bProgress = math.max(b.totalLogs, b.currentStreak);
+        if (aProgress != bProgress) return bProgress.compareTo(aProgress);
+        return b.createdAt.compareTo(a.createdAt);
+      } else if (_currentSortMode == 'newest') {
+        return b.createdAt.compareTo(a.createdAt);
+      } else if (_currentSortMode == 'alphabetical') {
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      } else {
+        // 'default' (Recommended Smart Default):
+        // 1. Highest Usage / Trophy Progress
+        final aProgress = math.max(a.totalLogs, a.currentStreak);
+        final bProgress = math.max(b.totalLogs, b.currentStreak);
+        if (aProgress != bProgress) return bProgress.compareTo(aProgress);
+        // 2. Newly created
+        return b.createdAt.compareTo(a.createdAt);
       }
-      return (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0);
     });
+
+    // Group filtered trackers by category
 
     final Map<String, List<Tracker>> groupedFiltered = {};
     for (var tracker in filteredTrackers) {
@@ -239,21 +275,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (appState.isAuthenticated && appState.profile?.username != null && appState.profile!.username!.isNotEmpty)
-                                Text(
-                                  '@${appState.profile!.username}',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: isDark
-                                        ? colors.onSurfaceVariant
-                                        : colors.onSurfaceVariant,
-                                  ),
-                                ),
                               Text(
-                                appState.getDisplayName(),
+                                'Hey, ${appState.getFirstName()} 👋',
                                 style: const TextStyle(
-                                  fontSize: 18,
+                                  fontSize: 19,
                                   fontWeight: FontWeight.bold,
+                                  letterSpacing: -0.4,
                                 ),
                               ),
                             ],
@@ -263,9 +290,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // ── Coin & Trophy Counters ──────────────────────
-                          _CoinCounterWidget(coins: appState.userCoins),
-                          const SizedBox(width: 8),
+                          // ── Trophy Counter ──────────────────────
                           GestureDetector(
                             onTap: () {
                               HapticFeedback.lightImpact();
@@ -326,135 +351,89 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Summary Card
                 Showcase(
                   key: widget.summaryCardKey ?? GlobalKey(),
-                  title: 'Weekly Logging Summary',
+                  title: 'Weekly Logging Summary & Quest',
                   description:
-                      'Visualize your weekly tracking activities. Monitor your entries count, review completion patterns, and check your habit trend percentage vs the previous period.',
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [colors.primary, colors.primary],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.primary.withValues(alpha: 0.3),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: SakuraCardBackground(
-                      isEnabled: appState.activeTheme == 'blossom',
-                      flowerColor: Colors.white,
-                      stamenColor: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Weekly Summary',
-                                    style: TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '$totalEntries Entries',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: Colors.white24,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(
-                                  Icons.insights,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            height: 64,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: entriesPerDay.map((count) {
-                                final heightPercent = maxEntries > 0
-                                    ? (count / maxEntries).clamp(0.1, 1.0)
-                                    : 0.1;
-                                return AnimatedContainer(
-                                  duration: const Duration(milliseconds: 500),
-                                  width: 8,
-                                  height: 64 * heightPercent,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 
-                                      count == 0
-                                          ? 0.3
-                                          : 0.8 + (count / maxEntries) * 0.2,
-                                    ),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Icon(
-                                trend > 0
-                                    ? Icons.trending_up
-                                    : trend < 0
-                                    ? Icons.trending_down
-                                    : Icons.trending_flat,
-                                color: Colors.white70,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${trend > 0 ? "+" : ""}$trend% vs previous period',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                      'Visualize your weekly tracking activities and progress through the Galaxy Quest! Switch between chart stats and the spaceship streak journey.',
+                  child: HomeSummaryCard(
+                    summaryCardKey: widget.summaryCardKey,
+                    totalEntries: totalEntries,
+                    entriesPerDay: entriesPerDay,
+                    maxEntries: maxEntries,
+                    trend: trend,
                   ),
                 ),
-              ),
+                const SizedBox(height: 20),
 
-                  const SizedBox(height: 24),
-
-                 const Text(
-                   'My Trackers',
-                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
+                 Row(
+                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                   children: [
+                     const Text(
+                       'My Trackers',
+                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                     ),
+                     PopupMenuButton<String>(
+                       onSelected: (mode) {
+                         setState(() {
+                           _currentSortMode = mode;
+                         });
+                       },
+                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                       child: Container(
+                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                         decoration: BoxDecoration(
+                           color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.06),
+                           borderRadius: BorderRadius.circular(16),
+                         ),
+                         child: Row(
+                           mainAxisSize: MainAxisSize.min,
+                           children: [
+                             Icon(Icons.sort_rounded, size: 14, color: isDark ? Colors.white70 : Colors.black87),
+                             const SizedBox(width: 4),
+                             Text(
+                               _getSortLabel(_currentSortMode),
+                               style: TextStyle(
+                                 fontSize: 12,
+                                 fontWeight: FontWeight.w600,
+                                 color: isDark ? Colors.white : Colors.black87,
+                               ),
+                             ),
+                             const SizedBox(width: 2),
+                             Icon(Icons.arrow_drop_down_rounded, size: 16, color: isDark ? Colors.white70 : Colors.black87),
+                           ],
+                         ),
+                       ),
+                       itemBuilder: (ctx) => [
+                         const PopupMenuItem(
+                           value: 'default',
+                           child: Row(
+                             children: [
+                               Text('⚡ Smart Default', style: TextStyle(fontWeight: FontWeight.bold)),
+                               SizedBox(width: 4),
+                               Text('(Pinned → Most Used)', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                             ],
+                           ),
+                         ),
+                         const PopupMenuItem(
+                           value: 'most_used',
+                           child: Text('🔥 Most Used & Trophy Progress'),
+                         ),
+                         const PopupMenuItem(
+                           value: 'newest',
+                           child: Text('✨ Newly Created'),
+                         ),
+                         const PopupMenuItem(
+                           value: 'alphabetical',
+                           child: Text('🔤 Name (A - Z)'),
+                         ),
+                         const PopupMenuItem(
+                           value: 'category',
+                           child: Text('📁 Category'),
+                         ),
+                       ],
+                     ),
+                   ],
+                 ),
+                 const SizedBox(height: 12),
 
                 // Categories Filter
                 AppHorizontalScrollView(
@@ -689,6 +668,8 @@ class SwipeableTrackerCard extends StatelessWidget {
         .where((e) => e.trackerId == tracker.id)
         .toList();
 
+    final isUnopened = appState.isTrackerUnopened(tracker.id);
+
     return Slidable(
       key: Key(tracker.id),
       startActionPane: ActionPane(
@@ -706,16 +687,10 @@ class SwipeableTrackerCard extends StatelessWidget {
           ),
           SlidableAction(
             onPressed: (context) async {
-              final scaffoldMessenger = ScaffoldMessenger.of(context);
               if (appState.isPro) {
                 try {
                   await appState.copyTracker(tracker);
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Tracker copied successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
+                  FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
                 } catch (e) {
                   FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
                 }
@@ -733,11 +708,10 @@ class SwipeableTrackerCard extends StatelessWidget {
                   developer.log('User watched ad to copy tracker', name: 'Monetization');
                 },
                 onFailed: () {
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('No ads available currently. Please try again later or upgrade.'),
-                      backgroundColor: Colors.orange,
-                    ),
+                  FlexiUI.showSnackBar(
+                    context,
+                    message: 'No ads available currently. Please try again later or upgrade.',
+                    backgroundColor: Colors.orange,
                   );
                 },
               );
@@ -745,12 +719,7 @@ class SwipeableTrackerCard extends StatelessWidget {
               if (adSuccess) {
                 try {
                   await appState.copyTracker(tracker);
-                  scaffoldMessenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Tracker copied successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
+                  FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
                 } catch (e) {
                   FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
                 }
@@ -784,7 +753,7 @@ class SwipeableTrackerCard extends StatelessWidget {
           SlidableAction(
             onPressed: (context) async {
               TelemetryService().logEvent('track_delete_requested', payload: {'tracker_id': tracker.id});
-              bool confirm = await showDialog(
+              final bool? confirm = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
                   title: const Text('Delete Tracker?'),
@@ -820,6 +789,7 @@ class SwipeableTrackerCard extends StatelessWidget {
       ),
       child: GestureDetector(
         onTap: () {
+          appState.markTrackerAsOpened(tracker.id);
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -832,16 +802,33 @@ class SwipeableTrackerCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: isDark ? colors.surfaceContainerLowest : colors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(16),
-            border: tracker.hasGoal
+            border: isUnopened
                 ? Border.all(
-                    color: Colors.amber.shade400.withValues(alpha: 0.7),
-                    width: 1.8,
+                    color: const Color(0xFFFFB703),
+                    width: 2.2,
                   )
-                : Border.all(
-                    color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                  ),
+                : (tracker.hasGoal
+                    ? Border.all(
+                        color: Colors.amber.shade400.withValues(alpha: 0.7),
+                        width: 1.8,
+                      )
+                    : Border.all(
+                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                      )),
             boxShadow: [
-              if (tracker.hasGoal)
+              if (isUnopened) ...[
+                BoxShadow(
+                  color: const Color(0xFFFFB703).withValues(alpha: 0.35),
+                  blurRadius: 14,
+                  spreadRadius: 2,
+                  offset: const Offset(0, 3),
+                ),
+                BoxShadow(
+                  color: Colors.amberAccent.withValues(alpha: 0.2),
+                  blurRadius: 22,
+                  spreadRadius: 3,
+                ),
+              ] else if (tracker.hasGoal)
                 BoxShadow(
                   color: Colors.amber.withValues(alpha: isDark ? 0.08 : 0.12),
                   blurRadius: 10,
@@ -903,12 +890,57 @@ class SwipeableTrackerCard extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  if (tracker.pinned) ...[
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.push_pin,
-                                      size: 14,
-                                      color: colors.primary,
+                                  const SizedBox(width: 4),
+                                  // 1-Tap Direct Pinning Action Button!
+                                  InkWell(
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      appState.pinTracker(tracker);
+                                      TelemetryService().logEvent('track_pin_toggled', payload: {'pinned': !tracker.pinned});
+                                    },
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0),
+                                      child: Icon(
+                                        tracker.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                                        size: 16,
+                                        color: tracker.pinned ? Colors.amber : (isDark ? Colors.white30 : Colors.grey[400]),
+                                      ),
+                                    ),
+                                  ),
+                                  if (isUnopened) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [Color(0xFFFFB703), Color(0xFFFF8C00)],
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: const Color(0xFFFFB703).withValues(alpha: 0.4),
+                                            blurRadius: 6,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.auto_awesome, color: Colors.white, size: 10),
+                                          SizedBox(width: 3),
+                                          Text(
+                                            'NEW • TAP TO OPEN',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                              letterSpacing: 0.4,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ],

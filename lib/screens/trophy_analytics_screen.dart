@@ -13,16 +13,58 @@ class TrophyAnalyticsScreen extends StatelessWidget {
     final endGoal = goal.endGoal;
     final int expectedLogs = (goal.targetFieldId == null || goal.goalMode == 'log_count') ? endGoal.toInt() : days;
 
+    String typeLabel = '';
+    switch (goal.activityType) {
+      case 'finance_savings':
+      case 'finance':
+        typeLabel = '💰 Financial Savings';
+        break;
+      case 'finance_debt':
+        typeLabel = '📉 Debt Cutback';
+        break;
+      case 'weight':
+        typeLabel = '⚖️ Weight Target';
+        break;
+      case 'muscle':
+        typeLabel = '🏋️ Muscle Building';
+        break;
+      case 'cardio':
+        typeLabel = '🏃 Endurance & Distance';
+        break;
+      case 'study':
+        typeLabel = '📚 Study & Learning';
+        break;
+      case 'mindfulness':
+        typeLabel = '🧘 Mindfulness & Sleep';
+        break;
+      case 'time_reduction':
+        typeLabel = '⏱️ Screen Time Cutback';
+        break;
+      case 'health':
+        typeLabel = '💧 Health & Hydration';
+        break;
+      case 'business':
+        typeLabel = '🚀 Business & Career';
+        break;
+      case 'creative':
+        typeLabel = '🎨 Creative Goal';
+        break;
+      default:
+        typeLabel = '🎯 Habit Goal';
+    }
+
     if (days < 7 || expectedLogs < 10) {
-      return 'Casual Goal (No Trophies)';
-    } else if (days <= 14 || expectedLogs <= 20) {
-      return 'Bronze Goal (Trophy Eligible)';
-    } else if (days <= 30 || expectedLogs <= 50) {
-      return 'Silver Goal (Trophy Eligible)';
-    } else if (days <= 90 || expectedLogs <= 150) {
-      return 'Gold Goal (Trophy Eligible)';
+      return '$typeLabel (Casual)';
+    } else if (goal.activityType.startsWith('finance') || goal.activityType == 'business') {
+      return '$typeLabel • 4 Milestones (5 Trophies)';
+    } else if (days <= 30) {
+      return '$typeLabel • Bronze Tier';
+    } else if (days <= 90) {
+      return '$typeLabel • Silver Tier';
+    } else if (days <= 180) {
+      return '$typeLabel • Gold Tier';
     } else {
-      return 'Elite Goal (Trophy Eligible)';
+      return '$typeLabel • Elite Tier';
     }
   }
 

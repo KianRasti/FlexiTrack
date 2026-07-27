@@ -1,79 +1,110 @@
 # FlexiTrack — Complete App Flow & Technical Architecture
 
-This document outlines the detailed user workflows, page architectures, data flows, and services of the **FlexiTrack** application. It serves as the authoritative guide for designing and implementing the app's help tour guide and onboarding overlay.
+This document outlines the detailed user workflows, page architectures, data flows, and services of the **FlexiTrack** application (`v1.0.0+21`). It serves as the authoritative technical reference for developers, designers, and AI coding assistants.
 
 ---
 
 ## 1. Startup & Authentication Flow
 
-When the user launches the application, the app executes the initialization sequence in `lib/main.dart`:
+When the user launches FlexiTrack, `lib/main.dart` initializes all core background subsystems before mounting the UI tree:
 
 ```mermaid
 graph TD
     A[App Launch: main] --> B[Initialize Widgets & Workmanager]
-    B --> C[Initialize AdMob & Supabase]
-    C --> D[Initialize NotificationService & PurchasesService]
-    D --> E[Check Auth State]
-    E -->|Anonymous / No User| F[Sign in Anonymously + Stay Local]
-    E -->|Signed-in User| G[Set DB to Supabase + Sync local data]
-    F & G --> H[Check terms acceptance: legal_accepted]
-    H -->|Not Accepted| I[Show Welcome Modal: Agree Terms]
-    H -->|Accepted| J[Load Home Layout]
+    B --> C[Initialize AdMob & Supabase Client]
+    C --> D[Initialize NotificationService & PurchasesService RevenueCat]
+    D --> E[Check Auth State & Init AppState Provider]
+    E --> F[Check Terms Acceptance: legal_accepted]
+    F -->|Not Accepted| G[Show Un-dismissible Legal Terms Dialog]
+    F -->|Accepted| H[Check User Name Prompt: has_prompted_user_name]
+    H -->|Missing / Default| I[Show Welcome Name Prompt Dialog]
+    H -->|Complete| J[Check Initial Theme Choice: has_chosen_initial_theme]
+    J -->|Not Chosen| K[Show Theme Selection Dialog with Live Preview]
+    J -->|Chosen| L[Check First Launch Onboarding: is_first_launch]
+    L -->|First Launch| M[Launch Onboarding Showcase Tour]
+    L -->|Returning| N[Load Main Dashboard Layout]
 ```
 
-### Key Workflows:
-*   **Terms of Service & Privacy Acceptance:** The app reads the metadata key `legal_accepted` from the database. If not `'true'`, it shows an un-dismissible pop-up window. Once accepted, it writes `'true'` using `DatabaseService.instance.setMetadata('legal_accepted', 'true')` (which falls back to local storage) and opens the dashboard.
-*   **Database Routing:** The app runs on a "hybrid database" architecture (`lib/services/database_service.dart`). Guests stay strictly local (using SQLite). Signed-in users get cloud synchronization (using Supabase).
+### Key Initialization & Startup Workflows:
+1. **Terms of Service & Privacy Acceptance:** Reads `legal_accepted` from `SharedPreferences`. If missing or `false`, blocks interaction until the user accepts the terms. Writes `'true'` via `DatabaseService`.
+2. **User Display Name Prompt:** Detects if the current user name is unset or default (`'Guest User'`, `'Guest'`, or starting with `'User'`). Prompts the user to set a friendly display name.
+3. **Theme Selection Dialog:** Presents an interactive modal offering 4 visual styles (**System Default**, **Light**, **Dark**, and **Blossom Pink 🌸**). Live background updates occur immediately upon selecting an option.
+4. **Onboarding Showcase Tour:** On initial launch (`is_first_launch`), triggers `OnboardingScreen` providing a guided tour of key app tabs and feature cards.
+5. **Deep Link Handling & Password Recovery:** Listens via `AppLinks` to custom URL schemes (`flexitrack://reset-password`). When triggered by a Supabase password recovery email, automatically navigates to `UpdatePasswordScreen`.
+6. **Database Routing:** Uses a hybrid architecture (`lib/services/database_service.dart`). Unauthenticated users run strictly local on SQLite (`LocalDatabaseService`). Authenticated users push offline data up to cloud and merge cloud records locally (`SupabaseDatabaseService` via `SyncEngine`).
 
 ---
 
-## 2. Main Page Structure & Workflows
+## 2. Main Navigation Structure & Screen Breakdown
 
-FlexiTrack uses a `BottomNavigationBar` inside `MainLayout` (`lib/main.dart`) to navigate between four primary dashboard screens:
+FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) giving quick access to 4 primary tabs, along with secondary screens pushable onto the stack:
 
 ### 🏠 A. Home Screen (`lib/screens/home_screen.dart`)
-*   **Description:** The dashboard showing overall statistics (Total Entries, Active Streak, and Trackers count) followed by a visual list of your active trackers.
-*   **Flows:**
-    1.  **Add Tracker:** Tapping the Floating Action Button (`+`) opens the **Create Tracker Screen**.
-    2.  **View Tracker:** Tapping any tracker card pushes the **Tracker View Screen** onto the navigation stack.
-    3.  **Showcase Tour:** If the app is opened for the first time, it triggers a step-by-step tour spotlighting the stats, the list, and the add button.
+* **Description:** The central dashboard rendering user stats, active categories, and tracker cards.
+* **Components:**
+  * **Summary Card (`HomeSummaryCard`):** Displays total entries logged, active streak counter, top habit/metric tracker, and weekly progress visualizer.
+  * **Category Filter Bar:** Allows filtering trackers by custom user categories.
+  * **Tracker List (`SwipeableTrackerCard`):** Interactive card displaying current streak, target completion, last logged date, and swipe actions (favorite, archive, edit, delete).
+  * **Blossom Sakura Background (`SakuraBackground`):** Rendered behind all widgets when Blossom Pink theme is active, featuring custom painted cherry blossom flowers and falling petals.
+* **Flows:**
+  * **Add Tracker:** Tapping the Floating Action Button (`+`) opens `CreateTrackerScreen`.
+  * **View Tracker Details:** Tapping any tracker card navigates to `TrackerViewScreen`.
 
 ### 👤 B. Profile Screen (`lib/screens/profile_screen.dart`)
-*   **Description:** Displays user stats (streak details, tracker analytics) and handles user display properties.
-*   **Flows:**
-    1.  **Profile Customization:** Users can edit their `Display Name` (their username) and change their profile avatar (rendered dynamically from DiceBear).
-    2.  **Auth State Action:** If guest, shows a prompt to register/login. If logged in, shows account details and a logout button.
+* **Description:** Gamified user hub tracking levels, coins, trophies, streak records, and avatar customization.
+* **Components:**
+  * **Avatar Rendering:** Displays user avatar using `DiceBear` dynamic vector rendering.
+  * **Stat Bar:** Displays current Coin balance, Trophy count, and total logging streak.
+  * **Galaxy Quest / Trophy Road (`GalaxyQuestView`):** Vertical visual progression map displaying unlocked level rewards, milestone milestones, and coin bonuses.
+* **Flows:**
+  * **Avatar Cosmetic Shop:** Tapping "Customize Avatar" opens the server-driven shop sheet (`ShopService`), allowing users to unlock new avatar styles using earned coins.
+  * **Auth Switcher:** Tapping the Auth button opens `LoginScreen` for guest accounts to sign up/in, or prompts for logout if already authenticated.
 
 ### 📊 C. Analysis Screen (`lib/screens/analysis_screen.dart`)
-*   **Description:** Provides cross-tracker correlations and trends using AI.
-*   **Flows:**
-    1.  **Correlations Plotting:** Lists plottable variables (numerical sliders, boolean checkboxes, and time durations) that have logs available.
-    2.  **AI Insights Report:** Triggers the AI analysis engine. Free users can request up to 5 analysis reports per month (ad-supported), while Pro users get unlimited, instant reports.
+* **Description:** AI-powered insights engine analyzing habit correlations, numeric trends, and metric logs.
+* **Components:**
+  * **Variable Selector:** Multi-select choice chips covering numerical sliders, boolean checkboxes, and time duration fields across all trackers.
+  * **Time Window Filter:** Allows filtering data across 7-day, 30-day, 90-day, or all-time windows.
+  * **AI Markdown Viewer:** Renders structured AI insights reports using `flutter_markdown`.
+* **Flows:**
+  * **Generate Insights:** Sends formatted entry histories to `AIService`. Free tier users get 5 reports per month (supported by Rewarded Ads), while Pro subscribers enjoy unlimited instant report generation.
 
 ### ⚙️ D. Settings Screen (`lib/screens/settings_screen.dart`)
-*   **Description:** General preferences, notification scheduler, backup sync, legal terms, and billing.
-*   **Flows:**
-    1.  **Notification Cleanup:** Users can erase scheduled notification pings or clear local schedules via the "Erase All Schedules Data" setting.
-    2.  **Order Sync / Restore:** Allows signed-in users to sync their purchases history to restore Pro access.
-    3.  **Pro Management:** Triggers the native RevenueCat paywall under the `"pro"` offering.
+* **Description:** Preferences, notifications, cloud sync, theme customization, and account subscription management.
+* **Flows:**
+  * **Active Theme Switcher:** Select between System Default, Light, Dark, and Blossom Pink 🌸.
+  * **Notification Scheduler:** View active pings via `ActiveNotificationsModal` or jump to `NotificationBuilderScreen`.
+  * **Cloud Sync & Backup:** Manually trigger `SyncEngine` backup to Supabase.
+  * **Pro Subscription (`SubscriptionPage`):** Opens native RevenueCat paywall under the `"pro"` entitlement.
+  * **Admin Broadcast Portal:** Visible to admin users, launching `AdminBroadcastScreen`.
 
 ---
 
-## 3. Core Engine Services
+## 3. Secondary & Specialized Screens
 
-FlexiTrack runs on a collection of centralized, decoupled services:
+1. **`CreateTrackerScreen` (`lib/screens/create_tracker_screen.dart`):** Custom tracker builder. Supports fields (Number Slider, Checkbox, Text, Duration, Rating, Dropdown/Choice), unit labels, custom colors, category picker, reminder pings, and interactive pre-built template examples.
+2. **`TrackerViewScreen` (`lib/screens/tracker_view_screen.dart`):** Single tracker detailed view featuring FL Chart line/bar visualization, custom log entry modal, entry history, goal configuration sheet (`GoalConfigureSheet`), trophy unlock animations (`confetti`), and direct access to `SchemaEditorScreen`.
+3. **`SchemaEditorScreen` (`lib/screens/schema_editor_screen.dart`):** Dynamic schema management allowing users to add/remove/reorder fields of an existing tracker while preserving historical log entries.
+4. **`LogHistoryScreen` (`lib/screens/log_history_screen.dart`):** Comprehensive log history manager with search, date range filtering, and entry edit/delete actions.
+5. **`NotificationBuilderScreen` (`lib/screens/notification_builder_screen.dart`):** Advanced reminder scheduler for setting up recurring or one-shot notification pings tied to specific trackers.
+6. **`TrophyAnalyticsScreen` (`lib/screens/trophy_analytics_screen.dart`):** Achievement analytics dashboard breaking down earned trophies, completed goals, and milestone statistics.
+7. **`OnboardingScreen` (`lib/screens/onboarding_screen.dart`):** Guided tutorial tour introducing new users to the app layout, tracker creation, and AI analysis.
+8. **`LoginScreen` & `UpdatePasswordScreen`:** Supabase authentication portal supporting Email/Password sign-up (with duplicate username pre-validation), Google Sign-In (OAuth SHA-1 release key support), and deep-linked password recovery.
+9. **`AdminBroadcastScreen` (`lib/screens/admin_broadcast_screen.dart`):** Superadmin portal for creating and broadcasting system alerts, news popups, banner messages, and target audience notifications with real-time view/click CTR metrics.
 
-### 💰 A. Monetization Service (`lib/services/monetization_service.dart`)
-*   **Free Tier Limits:** Non-Pro users can create up to **7 active trackers**. 
-*   **Creation Gate:** Free users must watch a Rewarded Ad to create any new tracker. If they delete a tracker, a slot is freed.
-*   **Pro Tier Bypass:** Pro users bypass all ads and limits.
+---
 
-### 💳 B. Purchases Service (`lib/services/purchases_service.dart`)
-*   **RevenueCat Integration:** Handles subscription entitlement checks (`pro` entitlement) and displays over-the-air native paywalls designed in the RevenueCat dashboard.
+## 4. Centralized Core Services
 
-### 📢 C. Ad Service (`lib/services/ad_service.dart`)
-*   **Google Mobile Ads SDK:** Manages loading and displaying production Rewarded Ads. Triggers callbacks to grant tracker slot permissions.
-
-### 🔔 D. Notification Service (`lib/services/notification_service.dart`)
-*   **Local Notifications:** Schedules and cancels local notification alarms using `flutter_local_notifications`. Uses the `app_icon` drawable resource to display alerts.
-*   **Sign-Out Cleanup:** Automatically cancels and deletes all active local notification pings on user logout.
+| Service Name | Primary File | Key Responsibility |
+| :--- | :--- | :--- |
+| **`DatabaseService`** | `lib/services/database_service.dart` | Unified database proxy switching dynamically between local SQLite (`LocalDatabaseService`) and cloud Supabase (`SupabaseDatabaseService`). |
+| **`SyncEngine`** | `lib/services/sync_engine.dart` | Bi-directional cloud-local sync engine. Pushes local orphan data UP on login and pulls cloud data DOWN into SQLite. Manages tombstone deletion cleanup. |
+| **`AIService`** | `lib/services/ai_service.dart` | Formats multi-tracker log histories and interfaces with Supabase AI Edge Functions (Gemini / OpenAI) to return formatted markdown correlation reports. |
+| **`MonetizationService`** | `lib/services/monetization_service.dart` | Enforces free tier limits (maximum 7 active trackers, ad-supported bonus tracker slots) and provides Pro entitlement status proxies. |
+| **`PurchasesService`** | `lib/services/purchases_service.dart` | Interfaces with RevenueCat SDK (`purchases_flutter`) for subscription status checks, restoring purchases, and over-the-air native paywalls. |
+| **`AdService`** | `lib/services/ad_service.dart` | Manages Google Mobile Ads SDK rewarded video ad loading, display, and callback handling for extra tracker slot unlocks. |
+| **`ShopService`** | `lib/services/shop_service.dart` | Manages coin purchases of avatar cosmetics and server-driven shop catalog items from Supabase `shop_items` table. |
+| **`NotificationService`** | `lib/services/notification_service.dart` | Schedules and cancels local alarms using `flutter_local_notifications`. Handles notification tap redirects to specific tracker screens. |
+| **`RemoteBroadcastService`** | `lib/services/remote_broadcast_service.dart` | Real-time Supabase channel listener for `system_broadcasts`. Renders targeted popups, banners, and alert bars, and updates impression/click metrics. |
+| **`TelemetryService`** | `lib/services/telemetry_service.dart` | Logs anonymous daily active user telemetry, feature engagement metrics, and conversion funnel events. |
