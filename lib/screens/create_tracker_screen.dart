@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
-import '../services/purchases_service.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../services/ai_service.dart';
@@ -10,22 +9,25 @@ import 'schema_editor_screen.dart';
 import '../widgets/create_category_bottom_sheet.dart';
 import '../widgets/limit_reached_modal.dart';
 import '../services/ad_service.dart';
-import '../services/monetization_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/models.dart';
 import 'login_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
+import '../widgets/spotlight_chalk_overlay.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
-  const CreateTrackerScreen({Key? key}) : super(key: key);
+  final bool isDemoMode;
+  const CreateTrackerScreen({Key? key, this.isDemoMode = false}) : super(key: key);
 
   @override
   State<CreateTrackerScreen> createState() => _CreateTrackerScreenState();
 }
 
 class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
+  final GlobalKey _sendButtonKey = GlobalKey();
+  final GlobalKey _buildTrackerKey = GlobalKey();
   final _promptController = TextEditingController();
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
@@ -34,6 +36,56 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   Map<String, dynamic>? _schema;
   String? _selectedCategory;
   int _refinementCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isDemoMode) {
+      _promptController.text = 'Track my daily energy levels, workout habits, and notes';
+    }
+  }
+
+  void _executeDemoGeneration() {
+    setState(() {
+      _loading = false;
+      _schema = {
+        'tracker_name': 'Daily Energy & Habit Tracker (Demo)',
+        'description': 'Track daily energy levels, workout routines, and notes',
+        'data_points': [
+          {
+            'id': 'energy_level',
+            'label': 'Energy Level',
+            'type': 'slider',
+            'min_value': 1.0,
+            'max_value': 10.0,
+            'step': 1.0,
+          },
+          {
+            'id': 'workout_done',
+            'label': 'Completed Workout',
+            'type': 'boolean',
+          },
+          {
+            'id': 'mood_score',
+            'label': 'Mood Score',
+            'type': 'slider',
+            'min_value': 1.0,
+            'max_value': 5.0,
+            'step': 1.0,
+          },
+          {
+            'id': 'notes',
+            'label': 'Daily Notes',
+            'type': 'text',
+          },
+        ]
+      };
+      _nameController.text = 'Daily Energy & Habit Tracker (Demo)';
+      _descController.text = 'Track daily energy levels, workout routines, and notes';
+      _messages.add(ChatMessage(role: 'user', content: 'Track my daily energy levels, workout habits, and notes'));
+      _messages.add(ChatMessage(role: 'assistant', content: jsonEncode(_schema)));
+    });
+  }
 
   @override
   void dispose() {
@@ -83,11 +135,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
         developer.log('User watched ad to generate tracker schema', name: 'Monetization');
       },
       onFailed: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No ads available currently. Please try again later or upgrade.'),
-            backgroundColor: Colors.orange,
-          ),
+        FlexiUI.showSnackBar(
+          context,
+          message: 'No ads available currently. Please try again later or upgrade.',
+          backgroundColor: Colors.orange,
         );
       },
     );
@@ -175,18 +226,20 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
         throw Exception('AI failed to generate any tracking metrics.');
       }
 
-      await appState.addTracker(
-        name: safeTitle,
-        description: safeDescription,
-        fields: fields,
-        categoryId: _selectedCategory,
-      );
+      if (!widget.isDemoMode) {
+        await appState.addTracker(
+          name: safeTitle,
+          description: safeDescription,
+          fields: fields,
+          categoryId: _selectedCategory,
+        );
+        await TelemetryService().logEvent('track_created', payload: {
+          'category': _selectedCategory ?? 'none',
+          'fields_count': fields.length,
+        });
+        await appState.fetchData();
+      }
 
-      await TelemetryService().logEvent('track_created', payload: {
-        'category': _selectedCategory ?? 'none',
-        'fields_count': fields.length,
-      });
-      await appState.fetchData();
       if (mounted) {
         Navigator.pop(context, true);
       }
@@ -434,10 +487,10 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.only(
+            padding: EdgeInsets.only(
               left: 16,
               right: 16,
-              top: 16,
+              top: widget.isDemoMode ? 160 : 16,
               bottom: 150,
             ),
             children: [
@@ -555,11 +608,12 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                             ),
                           ),
                           InkWell(
-                             onTap:
-                                 (_promptController.text.trim().isEmpty ||
-                                     _loading)
-                                 ? null
-                                 : _handleSendPrompt,
+                            key: _sendButtonKey,
+                            onTap:
+                                (_promptController.text.trim().isEmpty ||
+                                    _loading)
+                                  ? null
+                                  : _handleSendPrompt,
                             child: CircleAvatar(
                               backgroundColor:
                                   (_promptController.text.trim().isEmpty ||
@@ -981,14 +1035,26 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                                 ),
                               )
                             : const Icon(Icons.build),
+                        key: _buildTrackerKey,
                         label: const Text('Build Tracker'),
-                        onPressed: _loading ? null : _handleSave,
+                        onPressed: _loading
+                            ? null
+                            : () {
+                                if (widget.isDemoMode && _schema == null) {
+                                  _executeDemoGeneration();
+                                } else {
+                                  _handleSave();
+                                }
+                              },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: colors.primary,
-                          foregroundColor: Colors.white,
+                          backgroundColor: widget.isDemoMode ? Colors.amber[700] : colors.primary,
+                          foregroundColor: widget.isDemoMode ? Colors.black : Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
+                            side: widget.isDemoMode
+                                ? const BorderSide(color: Colors.amberAccent, width: 2.5)
+                                : BorderSide.none,
                           ),
                         ),
                       ),
@@ -997,10 +1063,20 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 ),
               ),
             ),
+          if (widget.isDemoMode)
+            SpotlightChalkOverlay(
+              targetKey: _schema == null ? _sendButtonKey : _buildTrackerKey,
+              spotlightRadius: _schema == null ? 24.0 : 16.0,
+              spotlightPadding: _schema == null ? 6.0 : 8.0,
+              overlayColor: const Color(0x55000000),
+              title: 'Interactive Guided Overlay Tour',
+              description: _schema == null
+                  ? 'Step 1: The prompt below is pre-filled. Tap the REAL blue send button (➤) highlighted below to auto-build your habit schema!'
+                  : 'Step 2: Preset metrics generated in the real screen view! Tap the REAL "Build Tracker" button highlighted at the bottom to complete this tour.',
+              onClose: () => Navigator.pop(context),
+            ),
         ],
       ),
     );
   }
 }
-
-
