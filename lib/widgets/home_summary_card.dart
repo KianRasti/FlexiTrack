@@ -31,7 +31,6 @@ class HomeSummaryCard extends StatefulWidget {
 class _HomeSummaryCardState extends State<HomeSummaryCard> {
   // 'chart' or 'galaxy'
   String _currentMode = 'galaxy';
-  int _testStreakOffset = 0;
   bool _isFullCardMode = false;
   bool _showOverlayControls = true;
   Timer? _hideControlsTimer;
@@ -231,7 +230,7 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
       activeLoggedDays = math.max(activeLoggedDays, t.totalLogs);
       activeLoggedDays = math.max(activeLoggedDays, t.currentStreak);
     }
-    final effectiveStreakDays = activeLoggedDays + _testStreakOffset;
+    final effectiveStreakDays = activeLoggedDays;
     final stage = effectiveStreakDays == 0 ? 1 : ((effectiveStreakDays - 1) ~/ 7) + 1;
     final daysInCurrentLevel = effectiveStreakDays == 0 ? 0 : ((effectiveStreakDays - 1) % 7) + 1;
 
@@ -423,63 +422,6 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (_currentMode == 'galaxy') ...[
-                                // Subtle Test Controls Button
-                                InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      _testStreakOffset++;
-                                    });
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.18),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.35),
-                                        width: 1.2,
-                                      ),
-                                    ),
-                                    child: const Row(
-                                      children: [
-                                        Icon(Icons.science_rounded, size: 12, color: Colors.amberAccent),
-                                        SizedBox(width: 3),
-                                        Text(
-                                          '+1 Day',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (_testStreakOffset > 0) ...[
-                                  const SizedBox(width: 5),
-                                  InkWell(
-                                    onTap: () {
-                                      setState(() {
-                                        _testStreakOffset = 0;
-                                      });
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.withValues(alpha: 0.25),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: Colors.white.withValues(alpha: 0.35),
-                                          width: 1.2,
-                                        ),
-                                      ),
-                                      child: const Icon(Icons.restart_alt_rounded, size: 12, color: Colors.white),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(width: 6),
-
                                 // Subtle Full Screen Exit / Expand Button
                                 InkWell(
                                   onTap: _toggleFullCardMode,
@@ -601,7 +543,8 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
                     ),
                   ),
                 ),
-              ],
+              ),
+            ],
             ),
           ),
         ),
