@@ -18,8 +18,13 @@ import '../widgets/flexi_error_ui.dart';
 
 class TrackerViewScreen extends StatefulWidget {
   final Tracker tracker;
+  final bool isDemoTour;
 
-  const TrackerViewScreen({Key? key, required this.tracker}) : super(key: key);
+  const TrackerViewScreen({
+    Key? key,
+    required this.tracker,
+    this.isDemoTour = false,
+  }) : super(key: key);
 
   @override
   State<TrackerViewScreen> createState() => _TrackerViewScreenState();
@@ -32,6 +37,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   bool _submitting = false;
   final Map<String, dynamic> _formData = {};
   DateTime _entryDate = DateTime.now(); // Custom entry date
+  int _tourStep = 1;
 
   // For charts
   String _chartType = 'line';
@@ -45,6 +51,11 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     _tracker = widget.tracker;
     _fetchData();
     _loadFieldColors();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<AppState>().markTrackerAsOpened(_tracker.id);
+      }
+    });
   }
 
   Future<void> _loadFieldColors() async {
@@ -187,7 +198,6 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           .where((f) =>
               f.type == TrackerFieldType.number ||
               f.type == TrackerFieldType.slider ||
-              f.type == TrackerFieldType.boolean ||
               f.type == TrackerFieldType.duration)
           .toList();
 
@@ -477,6 +487,46 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         }
       }
 
+      if (widget.isDemoTour) {
+        final mockEntry = Entry(
+          id: 'demo_entry_${DateTime.now().millisecondsSinceEpoch}',
+          trackerId: _tracker.id,
+          values: processedData,
+          createdAt: _entryDate,
+        );
+        setState(() {
+          _entries.insert(0, mockEntry);
+          _formData.clear();
+          _submitting = false;
+        });
+        final isBlossom = appState.activeTheme == 'blossom';
+        final questMsg = isBlossom
+            ? '🦋 Blossom Quest Advanced! Flower 1/7 bloomed! (Streak: 1 Day Active)'
+            : '🚀 Quest Progress Advanced! Planet 1/7 unlocked! (Streak: 1 Day Active)';
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: colors.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    questMsg,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        return;
+      }
+
       final newlyUnlocked = await appState.logDailyEntry(
         _tracker.id,
         processedData,
@@ -491,13 +541,34 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         _showAchievementUnlockedDialog(context, newlyUnlocked, colors, isDark);
       }
 
-      // Scheduled notifications via NotificationService.syncTrackerNotifications
-      // handle reminders automatically — no manual trigger needed on entry save.
-
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Entry saved!')));
+        final isBlossom = appState.activeTheme == 'blossom';
+        final streak = appState.dailyStreak;
+        final daysInLevel = streak == 0 ? 1 : ((streak - 1) % 7) + 1;
+        final questMsg = isBlossom
+            ? '🦋 Blossom Quest Advanced! Flower $daysInLevel/7 bloomed! (Streak: $streak Days)'
+            : '🚀 Quest Progress Advanced! Planet $daysInLevel/7 unlocked! (Streak: $streak Days)';
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: colors.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    questMsg,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -529,6 +600,16 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
           _tracker = refreshedTracker;
         });
         await appState.fetchData();
+        final plottableFields = _tracker.fields
+            .where((f) =>
+                f.type == TrackerFieldType.number ||
+                f.type == TrackerFieldType.slider ||
+                f.type == TrackerFieldType.duration)
+            .toList();
+
+        if (_selectedChartFields.isEmpty && plottableFields.isNotEmpty) {
+          _selectedChartFields = [plottableFields.first.id];
+        }
       }
     }
   }
@@ -539,6 +620,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
     final revEntries = _entries.reversed.toList();
     final Map<String, Map<String, dynamic>> grouped = {};
+    final Map<String, Map<String, int>> fieldCounts = {};
 
     // Find if the schema has a dedicated date or datetime field
     String? dateFieldId;
@@ -578,8 +660,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
       if (!grouped.containsKey(groupKey)) {
         grouped[groupKey] = {'label': groupKey};
+        fieldCounts[groupKey] = {};
         for (var fieldId in _selectedChartFields) {
           grouped[groupKey]![fieldId] = 0.0;
+          fieldCounts[groupKey]![fieldId] = 0;
         }
       }
 
@@ -596,634 +680,147 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         }
         grouped[groupKey]![fieldId] =
             (grouped[groupKey]![fieldId] as double) + numVal;
+        fieldCounts[groupKey]![fieldId] =
+            (fieldCounts[groupKey]![fieldId] ?? 0) + 1;
+      }
+    }
+
+    // Post-process slider fields to compute daily average and clamp within [min, max]
+    for (var groupKey in grouped.keys) {
+      for (var fieldId in _selectedChartFields) {
+        final field = _tracker.fields.firstWhere(
+          (f) => f.id == fieldId,
+          orElse: () => TrackerField(id: fieldId, label: '', type: TrackerFieldType.number),
+        );
+        if (field.type == TrackerFieldType.slider) {
+          final total = grouped[groupKey]![fieldId] as double;
+          final count = fieldCounts[groupKey]?[fieldId] ?? 1;
+          final avg = count > 0 ? total / count : total;
+          final minVal = field.minValue ?? 0.0;
+          final maxVal = field.maxValue ?? 10.0;
+          grouped[groupKey]![fieldId] = avg.clamp(minVal, maxVal);
+        }
       }
     }
 
     return grouped.values.toList();
   }
 
-  Color _getChartColor(int index) {
-    final chartColors = [
-      const Color(0xFF6750A4),
-      Colors.orange,
-      Colors.green,
-      Colors.purple,
-      Colors.redAccent,
-      Colors.teal,
-    ];
-    return chartColors[index % chartColors.length];
-  }
-  // --- End Chart Calculation Logic ---
-
-  Widget _buildInput(TrackerField field) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = Theme.of(context).extension<AppThemeColors>()!;
-    final value = _formData[field.id];
-
-    IconData icon = Icons.data_object;
-    if (field.type == TrackerFieldType.number) icon = Icons.tag;
-    if (field.type == TrackerFieldType.text) icon = Icons.notes;
-    if (field.label.toLowerCase().contains('date') ||
-        field.label.toLowerCase().contains('time'))
-      icon = Icons.schedule;
-    if (field.label.toLowerCase().contains('weight'))
-      icon = Icons.monitor_weight;
-    if (field.label.toLowerCase().contains('calorie')) icon = Icons.restaurant;
-
-    final label =
-        '${field.label} ${field.unit != null ? "(${field.unit})" : ""}';
-
-    switch (field.type) {
-      case TrackerFieldType.boolean:
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: SwitchListTile(
-            title: Text(
-              field.label,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: field.unit != null ? Text(field.unit!) : null,
-            value: value ?? false,
-            onChanged: (val) => _handleInputChange(field.id, val),
-            activeColor: colors.primary,
+  void _showAchievementUnlockedDialog(
+    BuildContext context,
+    List<TrackerAchievement> unlocked,
+    AppThemeColors colors,
+    bool isDark,
+  ) {
+    final first = unlocked.first;
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            borderRadius: BorderRadius.circular(24),
           ),
-        );
-
-      case TrackerFieldType.number:
-      case TrackerFieldType.slider:
-        if (field.type == TrackerFieldType.slider) {
-          final double minVal = field.minValue ?? 0;
-          final double maxVal = field.maxValue ?? 10;
-          final double step = field.step ?? 1;
-          final divisions = step > 0
-              ? ((maxVal - minVal) / step).round()
-              : null;
-
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Text('🏆', style: TextStyle(fontSize: 42)),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Achievement Unlocked!',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                first.title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                first.description,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
+                    const Text('🪙 ', style: TextStyle(fontSize: 16)),
                     Text(
-                      label,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      (value ?? minVal).toString(),
-                      style: TextStyle(
-                        color: colors.primary,
+                      '+${first.rewardCoins} Coins Earned',
+                      style: const TextStyle(
                         fontWeight: FontWeight.bold,
+                        color: Colors.amber,
                       ),
                     ),
                   ],
                 ),
-                Slider(
-                  value: (value ?? minVal).toDouble().clamp(minVal, maxVal),
-                  min: minVal,
-                  max: maxVal,
-                  divisions: divisions,
-                  label: (value ?? minVal).toString(),
-                  onChanged: (val) => _handleInputChange(field.id, val),
-                  activeColor: colors.primary,
-                ),
-              ],
-            ),
-          );
-        }
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                initialValue: value?.toString() ?? '',
-                onChanged: (val) =>
-                    _handleInputChange(field.id, double.tryParse(val) ?? 0),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: colors.surfaceContainerLowest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                    ),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 20,
-                  ),
-                  hintText: '0',
-                  suffixText: field.unit,
-                ),
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        );
-
-      case TrackerFieldType.list:
-        final options = field.options ?? [];
-        final List<String> selected = List<String>.from(value ?? []);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-              Wrap(
-                spacing: 8,
-                children: options.map((opt) {
-                  final isSel = selected.contains(opt);
-                  return FilterChip(
-                    label: Text(opt),
-                    selected: isSel,
-                    onSelected: (val) {
-                      if (val) {
-                        selected.add(opt);
-                      } else {
-                        selected.remove(opt);
-                      }
-                      _handleInputChange(field.id, selected);
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        );
-
-      case TrackerFieldType.duration:
-        final int totalSeconds = value is int
-            ? value
-            : (value is double ? value.toInt() : 0);
-        final durHours = totalSeconds ~/ 3600;
-        final durMinutes = (totalSeconds % 3600) ~/ 60;
-        final durSeconds = totalSeconds % 60;
-        final timeStr = totalSeconds == 0
-            ? 'Tap to set duration'
-            : '${durHours.toString().padLeft(2, '0')}h '
-                  '${durMinutes.toString().padLeft(2, '0')}m '
-                  '${durSeconds.toString().padLeft(2, '0')}s';
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  Duration pickerDuration = Duration(seconds: totalSeconds);
-                  showModalBottomSheet(
-                    context: context,
-                    backgroundColor: Colors.transparent,
-                    builder: (ctx) {
-                      final isDarkSheet =
-                          Theme.of(ctx).brightness == Brightness.dark;
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: isDarkSheet
-                              ? const Color(0xFF1C1C1E)
-                              : Colors.white,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(20),
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(height: 12),
-                            Container(
-                              width: 40,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: Colors.grey[500],
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  Text(
-                                    field.label,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: () {
-                                      _handleInputChange(
-                                        field.id,
-                                        pickerDuration.inSeconds,
-                                      );
-                                      Navigator.pop(ctx);
-                                    },
-                                    child: const Text(
-                                      'Done',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            SizedBox(
-                              height: 200,
-                              child: CupertinoTimerPicker(
-                                mode: CupertinoTimerPickerMode.hms,
-                                initialTimerDuration: Duration(
-                                  seconds: totalSeconds,
-                                ),
-                                onTimerDurationChanged: (Duration d) {
-                                  pickerDuration = d;
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 18,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.timer_outlined, color: colors.primary),
-                      const SizedBox(width: 12),
-                      Text(
-                        timeStr,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: totalSeconds == 0
-                              ? (isDark ? Colors.grey[500] : Colors.grey[400])
-                              : null,
-                        ),
-                      ),
-                    ],
+                  child: const Text(
+                    'Awesome!',
+                    style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
             ],
           ),
-        );
-
-      case TrackerFieldType.photo:
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              if (value != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: value.toString().startsWith('http')
-                      ? Image.network(
-                          value.toString(),
-                          height: 200,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              Container(
-                                height: 200,
-                                color: Colors.grey[300],
-                                child: const Icon(Icons.broken_image),
-                              ),
-                        )
-                      : Image.file(
-                          File(value.toString()),
-                          height: 200,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picker = ImagePicker();
-                  final image = await picker.pickImage(
-                    source: ImageSource.camera,
-                  );
-                  if (image != null) {
-                    _handleInputChange(field.id, image.path);
-                  }
-                },
-                icon: const Icon(Icons.camera_alt),
-                label: Text(value == null ? 'Take Photo' : 'Retake Photo'),
-              ),
-            ],
-          ),
-        );
-
-      case TrackerFieldType.location:
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              if (value != null && value.toString().isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.location_on, color: colors.primary, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          value.toString(),
-                          style: TextStyle(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final controller = TextEditingController(
-                    text: value?.toString() ?? '',
-                  );
-                  final result = await showDialog<String>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Enter Location'),
-                      content: TextField(
-                        controller: controller,
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. Ataşehir, Istanbul',
-                          prefixIcon: Icon(Icons.location_on),
-                        ),
-                        textCapitalization: TextCapitalization.words,
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Cancel'),
-                        ),
-                        ElevatedButton(
-                          onPressed: () =>
-                              Navigator.pop(ctx, controller.text.trim()),
-                          child: const Text('Confirm'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (result != null && result.isNotEmpty) {
-                    _handleInputChange(field.id, result);
-                  }
-                },
-                icon: const Icon(Icons.pin_drop_outlined),
-                label: Text(
-                  value == null || value.toString().isEmpty
-                      ? '📍 Pick Location'
-                      : 'Change Location',
-                ),
-              ),
-            ],
-          ),
-        );
-
-      case TrackerFieldType.text:
-        // Attempt to detect if this text field should be a date picker based on label
-        final isDate = field.label.toLowerCase().contains('date');
-        final isTime = field.label.toLowerCase().contains('time');
-
-        if (isDate || isTime) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      icon,
-                      size: 18,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: TextEditingController(
-                    text: value?.toString() ?? '',
-                  ),
-                  readOnly: true,
-                  onTap: () async {
-                    final date = await showDatePicker(
-                      context: context,
-                      initialDate: DateTime.now(),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime(2100),
-                    );
-                    if (date != null && mounted) {
-                      if (!isTime) {
-                        _handleInputChange(
-                          field.id,
-                          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}",
-                        );
-                      } else {
-                        final time = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay.now(),
-                        );
-                        if (time != null) {
-                          final dt = DateTime(
-                            date.year,
-                            date.month,
-                            date.day,
-                            time.hour,
-                            time.minute,
-                          );
-                          _handleInputChange(field.id, dt.toIso8601String());
-                        }
-                      }
-                    }
-                  },
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: colors.surfaceContainerLowest,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 20,
-                    ),
-                    suffixIcon: Icon(
-                      Icons.calendar_today,
-                      color: colors.primary,
-                    ),
-                  ),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                initialValue: value?.toString() ?? '',
-                onChanged: (val) => _handleInputChange(field.id, val),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: colors.surfaceContainerLowest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-                    ),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 20,
-                  ),
-                ),
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        );
-    }
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
-    if (_loading)
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final plottableFields = _tracker.fields
-        .where((f) =>
-            f.type == TrackerFieldType.number ||
-            f.type == TrackerFieldType.slider ||
-            f.type == TrackerFieldType.boolean ||
-            f.type == TrackerFieldType.duration)
-        .toList();
 
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(_tracker.name, style: const TextStyle(fontSize: 18)),
+        title: Text(_tracker.name),
         actions: [
           IconButton(
-            icon: const Icon(Icons.history),
+            icon: Icon(
+              _tracker.reminderHour != null
+                  ? Icons.notifications_active
+                  : Icons.notifications_none,
+              color: _tracker.reminderHour != null ? colors.primary : null,
+            ),
+            onPressed: _toggleNotifications,
+          ),
+          IconButton(
+            icon: const Icon(Icons.history_rounded),
             onPressed: () {
               Navigator.push(
                 context,
@@ -1233,1234 +830,624 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
               );
             },
           ),
-          IconButton(
-            icon: Icon(
-              _tracker.notificationsEnabled
-                  ? Icons.notifications_active
-                  : Icons.notifications_off,
-            ),
-            color: _tracker.notificationsEnabled ? colors.primary : Colors.grey,
-            onPressed: _toggleNotifications,
-          ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildGoalSection(colors, isDark),
-          const SizedBox(height: 16),
-          // Basic Chart Placeholder or Implementation
-          if (_entries.isNotEmpty && plottableFields.isNotEmpty) ...[
-            Container(
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? colors.surfaceContainerLowest
-                    : colors.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(16),
-                border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                boxShadow: isDark ? [] : colors.ambientShadow,
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.analytics,
-                            color: colors.primary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Overview',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          DropdownButton<String>(
-                            value: _chartGrouping,
-                            underline: const SizedBox(),
-                            icon: const Icon(Icons.arrow_drop_down, size: 16),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'daily',
-                                child: Text('Daily'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'weekly',
-                                child: Text('Weekly'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'monthly',
-                                child: Text('Monthly'),
-                              ),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() => _chartGrouping = val);
-                                Provider.of<AppState>(
-                                  context,
-                                  listen: false,
-                                ).setChartGrouping(_tracker.id, val);
-                              }
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          // Toggle Chart Type
-                          Container(
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.grey[800]
-                                  : Colors.grey[200],
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              children: [
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() => _chartType = 'line');
-                                    Provider.of<AppState>(
-                                      context,
-                                      listen: false,
-                                    ).setChartType(_tracker.id, 'line');
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _chartType == 'line'
-                                          ? colors.primary
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      Icons.show_chart,
-                                      size: 16,
-                                      color: _chartType == 'line'
-                                          ? Colors.white
-                                          : (isDark
-                                                ? Colors.grey[400]
-                                                : Colors.grey[600]),
-                                    ),
-                                  ),
-                                ),
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() => _chartType = 'bar');
-                                    Provider.of<AppState>(
-                                      context,
-                                      listen: false,
-                                    ).setChartType(_tracker.id, 'bar');
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _chartType == 'bar'
-                                          ? colors.primary
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      Icons.bar_chart,
-                                      size: 16,
-                                      color: _chartType == 'bar'
-                                          ? Colors.white
-                                          : (isDark
-                                                ? Colors.grey[400]
-                                                : Colors.grey[600]),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Chart Field Filters
-                  if (plottableFields.isNotEmpty) ...[
-                    SizedBox(
-                      height: 40,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: plottableFields.length,
-                        itemBuilder: (context, index) {
-                          final f = plottableFields[index];
-                          final id = f.id;
-                          final isSelected = _selectedChartFields.contains(id);
-                          final fieldColor = _fieldColors[id] ??
-                              _getChartColor(
-                                _tracker.fields.indexWhere((field) => field.id == id),
-                              );
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8.0),
-                            child: GestureDetector(
-                              onLongPress: () => _showColorPicker(f),
-                              child: FilterChip(
-                                avatar: CircleAvatar(
-                                  backgroundColor: fieldColor,
-                                  radius: 5,
-                                ),
-                                label: Text(
-                                  f.label,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : (isDark
-                                              ? Colors.grey[400]
-                                              : Colors.grey[800]),
-                                  ),
-                                ),
-                                selected: isSelected,
-                                selectedColor: fieldColor,
-                                checkmarkColor: Colors.white,
-                                backgroundColor: isDark
-                                    ? Colors.grey[800]
-                                    : Colors.grey[200],
-                                onSelected: (bool selected) {
-                                  setState(() {
-                                    if (selected) {
-                                      _selectedChartFields.add(id);
-                                    } else {
-                                      if (_selectedChartFields.length > 1) {
-                                        _selectedChartFields.remove(id);
-                                      } else {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'At least one field must be selected for the chart.',
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                    }
-                                  });
-                                },
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Text(
-                        'Tip: Long-press any tag above to customize its chart color.',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: isDark ? Colors.grey[500] : Colors.grey[600],
-                          fontStyle: FontStyle.italic,
-                        ),
+                  // Description
+                  if (_tracker.description.isNotEmpty) ...[
+                    Text(
+                      _tracker.description,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                       ),
                     ),
                     const SizedBox(height: 16),
                   ],
 
-                  // Dynamic Chart using fl_chart
-                  if (_entries.isNotEmpty && _selectedChartFields.isNotEmpty)
-                    SizedBox(
-                      height: 200,
-                      child: _chartType == 'line'
-                          ? LineChart(
-                              LineChartData(
-                                lineTouchData: LineTouchData(
-                                  enabled: true,
-                                  touchTooltipData: LineTouchTooltipData(
-                                    getTooltipColor: (_) => isDark
-                                        ? Colors.grey[850]!
-                                        : Colors.white,
-                                    getTooltipItems: (List<LineBarSpot> touchedSpots) {
-                                      return touchedSpots.map((touchedSpot) {
-                                        final fieldId = _selectedChartFields[touchedSpot.barIndex];
-                                        final field = _tracker.fields.firstWhere((f) => f.id == fieldId);
-                                        final color = _fieldColors[fieldId] ?? colors.primary;
-                                        
-                                        String valueStr = touchedSpot.y.toStringAsFixed(1);
-                                        if (field.type == TrackerFieldType.boolean) {
-                                          valueStr = touchedSpot.y >= 1.0 ? 'Yes' : 'No';
-                                        } else if (field.type == TrackerFieldType.duration) {
-                                          final seconds = touchedSpot.y.toInt();
-                                          if (seconds >= 3600) {
-                                            valueStr = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m';
-                                          } else if (seconds >= 60) {
-                                            valueStr = '${seconds ~/ 60}m ${seconds % 60}s';
-                                          } else {
-                                            valueStr = '${seconds}s';
-                                          }
-                                        } else if (field.unit != null && field.unit!.isNotEmpty) {
-                                          valueStr = '$valueStr ${field.unit}';
-                                        }
-                                        
-                                        return LineTooltipItem(
-                                          '${field.label}: $valueStr',
-                                          TextStyle(
-                                            color: color,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12,
-                                          ),
-                                        );
-                                      }).toList();
-                                    },
-                                  ),
-                                ),
-                                gridData: const FlGridData(show: false),
-                                titlesData: FlTitlesData(
-                                  topTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  rightTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  leftTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  bottomTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 22,
-                                      interval: 1,
-                                      getTitlesWidget: (value, meta) {
-                                        final grouped = _getGroupedData();
-                                        if (value.toInt() >= 0 &&
-                                            value.toInt() < grouped.length) {
-                                          return Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 8.0,
-                                            ),
-                                            child: Text(
-                                              grouped[value.toInt()]['label']
-                                                  .toString(),
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                color: isDark
-                                                    ? Colors.grey[400]
-                                                    : Colors.grey[600],
-                                              ),
-                                            ),
-                                          );
-                                        }
-                                        return const Text('');
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                borderData: FlBorderData(show: false),
-                                lineBarsData: _selectedChartFields.map((
-                                  fieldId,
-                                ) {
-                                  final grouped = _getGroupedData();
-                                  final spots = grouped.asMap().entries.map((
-                                    e,
-                                  ) {
-                                    return FlSpot(
-                                      e.key.toDouble(),
-                                      e.value[fieldId] ?? 0.0,
-                                    );
-                                  }).toList();
+                  // Goal Progress Banner Card (if set)
+                  if (_tracker.hasGoal && _tracker.goal != null)
+                    FutureBuilder<QuestProgressInfo>(
+                      future: Provider.of<AppState>(context).getQuestProgressInfo(_tracker.goal!),
+                      builder: (context, snapshot) {
+                        final info = snapshot.data ?? QuestProgressInfo(progressRatio: 0.0, currentValueLabel: 'Loading...');
+                        final goal = _tracker.goal!;
+                        final isComplete = info.progressRatio >= 1.0;
 
-                                  final color = _fieldColors[fieldId] ??
-                                      _getChartColor(
-                                        _tracker.fields.indexWhere((f) => f.id == fieldId),
-                                      );
-
-                                  return LineChartBarData(
-                                    spots: spots,
-                                    isCurved: true,
-                                    color: color,
-                                    barWidth: 3,
-                                    isStrokeCapRound: true,
-                                    dotData: const FlDotData(show: true),
-                                    belowBarData: BarAreaData(show: false),
-                                  );
-                                }).toList(),
-                              ),
-                            )
-                          : BarChart(
-                              BarChartData(
-                                gridData: const FlGridData(show: false),
-                                titlesData: FlTitlesData(
-                                  topTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  rightTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  leftTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  bottomTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 22,
-                                      interval: 1,
-                                      getTitlesWidget: (value, meta) {
-                                        final grouped = _getGroupedData();
-                                        if (value.toInt() >= 0 &&
-                                            value.toInt() < grouped.length) {
-                                          return Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 8.0,
-                                            ),
-                                            child: Text(
-                                              grouped[value.toInt()]['label']
-                                                  .toString(),
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                color: isDark
-                                                    ? Colors.grey[400]
-                                                    : Colors.grey[600],
-                                              ),
-                                            ),
-                                          );
-                                        }
-                                        return const Text('');
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                borderData: FlBorderData(show: false),
-                                barTouchData: BarTouchData(
-                                  enabled: true,
-                                  touchTooltipData: BarTouchTooltipData(
-                                    getTooltipColor: (_) => isDark
-                                        ? Colors.grey[800]!
-                                        : Colors.white,
-                                    getTooltipItem:
-                                        (group, groupIndex, rod, rodIndex) {
-                                          final grouped = _getGroupedData();
-                                          final title =
-                                              grouped[groupIndex]['label']
-                                                  .toString();
-                                          final fieldId = _selectedChartFields[rodIndex];
-                                          final field = _tracker.fields.firstWhere((f) => f.id == fieldId);
-                                          final color = _fieldColors[fieldId] ?? colors.primary;
-
-                                          String valueStr = rod.toY.toStringAsFixed(1);
-                                          if (field.type == TrackerFieldType.boolean) {
-                                            valueStr = rod.toY >= 1.0 ? 'Yes' : 'No';
-                                          } else if (field.type == TrackerFieldType.duration) {
-                                            final seconds = rod.toY.toInt();
-                                            if (seconds >= 3600) {
-                                              valueStr = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m';
-                                            } else if (seconds >= 60) {
-                                              valueStr = '${seconds ~/ 60}m ${seconds % 60}s';
-                                            } else {
-                                              valueStr = '${seconds}s';
-                                            }
-                                          } else if (field.unit != null && field.unit!.isNotEmpty) {
-                                            valueStr = '$valueStr ${field.unit}';
-                                          }
-
-                                          return BarTooltipItem(
-                                            '$title\n',
-                                            TextStyle(
-                                              color: isDark
-                                                  ? Colors.white
-                                                  : Colors.black,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12,
-                                            ),
-                                            children: <TextSpan>[
-                                              TextSpan(
-                                                text: '${field.label}: $valueStr',
-                                                style: TextStyle(
-                                                  color: color,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          );
-                                        },
-                                  ),
-                                ),
-                                barGroups: () {
-                                  final grouped = _getGroupedData();
-                                  return grouped.asMap().entries.map((e) {
-                                    return BarChartGroupData(
-                                      x: e.key,
-                                      barRods: _selectedChartFields.map((
-                                        fieldId,
-                                      ) {
-                                        return BarChartRodData(
-                                          toY: e.value[fieldId] ?? 0.0,
-                                           color: _fieldColors[fieldId] ??
-                                               _getChartColor(
-                                                 _tracker.fields.indexWhere((f) => f.id == fieldId),
-                                               ),
-                                          width: 16,
-                                          borderRadius:
-                                              const BorderRadius.vertical(
-                                                top: Radius.circular(4),
-                                              ),
-                                        );
-                                      }).toList(),
-                                    );
-                                  }).toList();
-                                }(),
-                              ),
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 20),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: isComplete
+                                  ? [Colors.amber.shade700, Colors.orange.shade800]
+                                  : [colors.primary, colors.secondary],
                             ),
-                    ),
-                  if (_entries.isEmpty || _selectedChartFields.isEmpty)
-                    SizedBox(
-                      height: 200,
-                      child: Center(
-                        child: Text(
-                          _entries.isEmpty
-                              ? 'No entries yet'
-                              : 'No numeric data to chart',
-                          style: TextStyle(
-                            color: isDark ? Colors.grey[600] : Colors.grey[400],
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: (isComplete ? Colors.amber : colors.primary).withValues(alpha: 0.3),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            Divider(color: isDark ? Colors.grey[800] : Colors.grey[200]),
-            const SizedBox(height: 24),
-          ],
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Log New Entry',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              // Tappable date pill
-              GestureDetector(
-                onTap: () => _showDatePicker(context, colors, isDark),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: 0.3),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.calendar_month_rounded,
-                        size: 14,
-                        color: colors.primary,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _formatEntryDate(_entryDate),
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Dynamic Form
-          ..._tracker.fields.map((field) => _buildInput(field)),
-
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _submitting ? null : _handleSubmit,
-            icon: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(Icons.check_circle),
-            label: const Text(
-              'Save Entry',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              elevation: 4,
-            ),
-                                          ),
-          const SizedBox(height: 48),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGoalSection(AppThemeColors colors, bool isDark) {
-    final activeGoals = _tracker.activeGoals;
-
-    if (activeGoals.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              colors.primary.withValues(alpha: 0.1),
-              colors.primary.withValues(alpha: 0.05),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: colors.primary.withValues(alpha: 0.2), width: 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [Colors.amber, Colors.orangeAccent],
-                  ).createShader(bounds),
-                  child: const Icon(
-                    Icons.emoji_events_rounded,
-                    size: 32,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Set a Goal',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Set a personal target and timeline to generate your dynamic path to achievement. Earn bonus coins and exclusive prestige trophies as you progress.',
-              style: TextStyle(
-                fontSize: 13,
-                color: isDark ? Colors.grey[400] : Colors.grey[700],
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
-                icon: const Icon(Icons.add_road_rounded, size: 18),
-                label: const Text('Set a Goal'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  elevation: 2,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '🎯 ACTIVE GOALS (${activeGoals.length})',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: colors.primary,
-                letterSpacing: 1.1,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
-              icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
-              label: const Text('Add Goal', style: TextStyle(fontSize: 12)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ...activeGoals.map((goal) {
-          return FutureBuilder<QuestProgressInfo>(
-            future: Provider.of<AppState>(context, listen: false).getQuestProgressInfo(goal),
-            builder: (context, snapshot) {
-              final info = snapshot.data;
-              final progress = info?.progressRatio ?? 0.0;
-              final percent = (progress * 100).toStringAsFixed(0);
-              final progressLabel = info?.currentValueLabel ?? 'Loading progress...';
-
-              String targetLabel = 'Logging Consistency';
-              if (goal.targetFieldId != null) {
-                try {
-                  final field = _tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
-                  targetLabel = field.label;
-                } catch (_) {}
-              }
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
-                    width: 1,
-                  ),
-                  boxShadow: isDark ? [] : colors.ambientShadow,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(isComplete ? '🏆' : '🎯', style: const TextStyle(fontSize: 20)),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        isComplete ? 'Goal Achieved!' : 'Active Target Goal',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                                    onPressed: () {
+                                      showModalBottomSheet(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => GoalConfigureSheet(tracker: _tracker),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    _getGoalTierNameForGoal(goal),
-                                    style: TextStyle(
-                                      fontSize: 10,
+                                    info.currentValueLabel,
+                                    style: const TextStyle(
+                                      color: Colors.white,
                                       fontWeight: FontWeight.bold,
-                                      color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(info.progressRatio * 100).toInt()}%',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                targetLabel,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: isDark ? Colors.white : Colors.black87,
+                              const SizedBox(height: 8),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: LinearProgressIndicator(
+                                  value: info.progressRatio,
+                                  minHeight: 8,
+                                  backgroundColor: Colors.white.withValues(alpha: 0.3),
+                                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Reward: 🪙 ${goal.rewardCoins} Coins',
+                                    style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                  ),
+                                  if (goal.targetDate != null)
+                                    Text(
+                                      'Target: ${goal.targetDate!.month}/${goal.targetDate!.day}/${goal.targetDate!.year}',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+
+                  // Quick Form Logger Box
+                  Card(
+                    elevation: 0,
+                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(
+                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.edit_calendar_rounded, color: colors.primary, size: 20),
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    'Log New Entry',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              InkWell(
+                                onTap: () => _showDatePicker(context, colors, isDark),
+                                borderRadius: BorderRadius.circular(20),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: colors.primary.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.access_time_rounded, size: 14, color: colors.primary),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _formatEntryDate(_entryDate),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: colors.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
+                          const SizedBox(height: 16),
+                          ..._tracker.fields.map((field) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildFormField(field),
+                            );
+                          }).toList(),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: _submitting ? null : _handleSubmit,
+                              icon: _submitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check_rounded),
+                              label: Text(
+                                _submitting ? 'Saving...' : 'Save Entry',
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // Analytics / Charts Section
+                  if (_entries.isNotEmpty) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Analytics & Trends',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                        IconButton(
-                          onPressed: () => _showTrophiesBottomSheet(context, colors, isDark),
-                          icon: const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 20),
+                        Row(
+                          children: [
+                            // Chart Type Toggle
+                            IconButton(
+                              icon: Icon(
+                                _chartType == 'line'
+                                    ? Icons.show_chart
+                                    : Icons.bar_chart,
+                                color: colors.primary,
+                              ),
+                              onPressed: () {
+                                final next = _chartType == 'line' ? 'bar' : 'line';
+                                setState(() => _chartType = next);
+                                Provider.of<AppState>(context, listen: false)
+                                    .setChartType(_tracker.id, next);
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Progress: $percent%',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                        Text(
-                          progressLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 8,
-                        backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.local_fire_department_rounded, color: Colors.orange, size: 16),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Streak: ${_tracker.currentStreak}d',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-                            ),
-                          ],
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                          onPressed: () async {
-                            final appState = Provider.of<AppState>(context, listen: false);
-                            await appState.deleteTrackerGoal(_tracker.id, goal.targetFieldId);
-                            await _fetchData();
-                          },
-                        ),
-                      ],
-                    ),
+                    _buildChartCard(colors, isDark),
                   ],
-                ),
-              );
-            },
-          );
-        }),
-      ],
+                ],
+              ),
+            ),
     );
   }
 
-  String _getGoalTierNameForGoal(TrackerGoal goal) {
-    final days = goal.finalTimeDays;
-    final endGoal = goal.endGoal;
-    final int expectedLogs = (goal.targetFieldId == null || goal.goalMode == 'log_count') ? endGoal.toInt() : days;
+  Widget _buildFormField(TrackerField field) {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    if (days < 7 || expectedLogs < 10) {
-      return 'Casual Goal (No Trophies)';
-    } else if (days <= 14 || expectedLogs <= 20) {
-      return 'Bronze Goal (Trophy Eligible)';
-    } else if (days <= 30 || expectedLogs <= 50) {
-      return 'Silver Goal (Trophy Eligible)';
-    } else if (days <= 90 || expectedLogs <= 150) {
-      return 'Gold Goal (Trophy Eligible)';
-    } else {
-      return 'Elite Goal (Trophy Eligible)';
+    switch (field.type) {
+      case TrackerFieldType.number:
+        return TextField(
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: field.label,
+            suffixText: field.unit,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onChanged: (val) => _handleInputChange(field.id, double.tryParse(val)),
+        );
+
+      case TrackerFieldType.text:
+        return TextField(
+          decoration: InputDecoration(
+            labelText: field.label,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onChanged: (val) => _handleInputChange(field.id, val),
+        );
+
+      case TrackerFieldType.boolean:
+        return SwitchListTile(
+          title: Text(field.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          value: _formData[field.id] == true,
+          onChanged: (val) => _handleInputChange(field.id, val),
+          contentPadding: EdgeInsets.zero,
+        );
+
+      case TrackerFieldType.slider:
+        final min = field.minValue ?? 1.0;
+        final max = field.maxValue ?? 10.0;
+        final currentVal = (_formData[field.id] as double?) ?? min;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(field.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  '${currentVal.toInt()}',
+                  style: TextStyle(fontWeight: FontWeight.bold, color: colors.primary),
+                ),
+              ],
+            ),
+            Slider(
+              value: currentVal,
+              min: min,
+              max: max,
+              divisions: (max - min).toInt(),
+              onChanged: (val) => _handleInputChange(field.id, val),
+            ),
+          ],
+        );
+
+      case TrackerFieldType.duration:
+        final currentSecs = (_formData[field.id] as int?) ?? 0;
+        final mins = currentSecs ~/ 60;
+        final secs = currentSecs % 60;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(field.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Minutes',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    controller: TextEditingController(text: mins > 0 ? '$mins' : ''),
+                    onChanged: (val) {
+                      final m = int.tryParse(val) ?? 0;
+                      _handleInputChange(field.id, (m * 60) + secs);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Seconds',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    controller: TextEditingController(text: secs > 0 ? '$secs' : ''),
+                    onChanged: (val) {
+                      final s = int.tryParse(val) ?? 0;
+                      _handleInputChange(field.id, (mins * 60) + s);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+
+      case TrackerFieldType.photo:
+        final imagePath = _formData[field.id] as String?;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(field.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            if (imagePath != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: imagePath.startsWith('http')
+                    ? Image.network(imagePath, height: 160, width: double.infinity, fit: BoxFit.cover)
+                    : Image.file(File(imagePath), height: 160, width: double.infinity, fit: BoxFit.cover),
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picker = ImagePicker();
+                final picked = await picker.pickImage(source: ImageSource.gallery);
+                if (picked != null) {
+                  _handleInputChange(field.id, picked.path);
+                }
+              },
+              icon: const Icon(Icons.add_a_photo_rounded),
+              label: Text(imagePath != null ? 'Change Photo' : 'Select Photo'),
+            ),
+          ],
+        );
+
+      default:
+        return const SizedBox.shrink();
     }
   }
 
-  void _showConfigureGoalSheet(BuildContext context, AppThemeColors colors, bool isDark) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return GoalConfigureSheet(
-          tracker: _tracker,
-          colors: colors,
-          isDark: isDark,
-          onConfirm: (goalVal, startGoalVal, activityTypeVal, daysVal, selectedFieldId, goalMode) async {
-            try {
-              final appState = Provider.of<AppState>(context, listen: false);
-              await appState.setTrackerGoal(
-                _tracker.id,
-                selectedFieldId,
-                goalMode,
-                goalVal,
-                startGoalVal,
-                activityTypeVal,
-                daysVal,
-              );
-              await _fetchData();
-              if (mounted) {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Goal set successfully! 🏆')),
-                );
-              }
-            } catch (e) {
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Failed to set goal: $e')),
-                );
-              }
-              rethrow;
-            }
-          },
-        );
-      },
-    );
-  }
+  Widget _buildChartCard(AppThemeColors colors, bool isDark) {
+    final data = _getGroupedData();
+    if (data.isEmpty) return const SizedBox.shrink();
 
-  void _showTrophiesBottomSheet(BuildContext context, AppThemeColors colors, bool isDark) {
-    // Fetch initial list
-    Provider.of<AppState>(context, listen: false).fetchTrackerAchievements(_tracker.id);
+    return Card(
+      elevation: 0,
+      color: isDark ? colors.surfaceContainerLowest : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Plottable Field Chips
+            Wrap(
+              spacing: 8,
+              children: _tracker.fields
+                  .where((f) =>
+                      f.type == TrackerFieldType.number ||
+                      f.type == TrackerFieldType.slider ||
+                      f.type == TrackerFieldType.duration)
+                  .map((f) {
+                final isSelected = _selectedChartFields.contains(f.id);
+                final fieldColor = _fieldColors[f.id] ?? colors.primary;
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Consumer<AppState>(
-          builder: (context, appState, child) {
-            final achievements = appState.trackerAchievements;
-            final unlockedCount = achievements.where((a) => a.isUnlocked).length;
-            final progressPercent = achievements.isEmpty
-                ? 0.0
-                : (unlockedCount / achievements.length);
-
-            // Compute current metrics values to show progress
-            double sumVal = 0.0;
-            if (_tracker.targetFieldId != null) {
-              for (var entry in _entries) {
-                sumVal += double.tryParse(entry.values[_tracker.targetFieldId]?.toString() ?? '') ?? 0.0;
-              }
-            }
-            final latestVal = _entries.isNotEmpty
-                ? (double.tryParse(_entries.first.values[_tracker.targetFieldId]?.toString() ?? '') ?? 0.0)
-                : 0.0;
-
-            final streaksList = achievements.where((a) => a.conditionType == 'streak').toList();
-            final journeyList = achievements.where((a) => a.conditionType != 'streak').toList();
-
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.75,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[700] : Colors.grey[300],
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Trophies & Milestones',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 16),
-                            const SizedBox(width: 4),
-                            Text(
-                              '$unlockedCount / ${achievements.length} Unlocked',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.amber),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  
-                  // Overall Achievements completion
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
-                      value: progressPercent,
-                      minHeight: 8,
-                      backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  Expanded(
-                    child: ListView(
+                return GestureDetector(
+                  onLongPress: () => _showColorPicker(f),
+                  child: FilterChip(
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (streaksList.isNotEmpty) ...[
-                          const Text('Consistency Badges', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          const SizedBox(height: 8),
-                          ...streaksList.map((ach) => _buildAchievementRow(ach, _tracker.currentStreak.toDouble(), colors, isDark)),
-                          const SizedBox(height: 20),
-                        ],
-                        if (journeyList.isNotEmpty) ...[
-                          const Text('Milestone Journey', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          const SizedBox(height: 8),
-                          ...journeyList.map((ach) {
-                            double cur = _tracker.totalLogs.toDouble();
-                            if (ach.conditionType == 'accumulated_sum') cur = sumVal;
-                            if (ach.conditionType == 'target_value') cur = latestVal;
-                            return _buildAchievementRow(ach, cur, colors, isDark);
-                          }),
-                        ],
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: fieldColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(f.label),
                       ],
                     ),
+                    selected: isSelected,
+                    onSelected: (selected) {
+                      setState(() {
+                        if (selected) {
+                          _selectedChartFields.add(f.id);
+                        } else {
+                          if (_selectedChartFields.length > 1) {
+                            _selectedChartFields.remove(f.id);
+                          }
+                        }
+                      });
+                    },
+                    selectedColor: fieldColor.withValues(alpha: 0.2),
+                    checkmarkColor: fieldColor,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                   ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildAchievementRow(TrackerAchievement ach, double currentValue, AppThemeColors colors, bool isDark) {
-    final progressVal = (currentValue / ach.targetValue).clamp(0.0, 1.0);
-    
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 300),
-        opacity: ach.isUnlocked ? 1.0 : 0.5,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: ach.isUnlocked
-                ? Colors.amber.withValues(alpha: 0.05)
-                : (isDark ? Colors.grey[900] : Colors.grey[100]),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: ach.isUnlocked
-                  ? Colors.amber.withValues(alpha: 0.3)
-                  : Colors.transparent,
+                );
+              }).toList(),
             ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: ach.isUnlocked
-                      ? Colors.amber.withValues(alpha: 0.15)
-                      : (isDark ? Colors.grey[800] : Colors.grey[300]),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  ach.isUnlocked
-                      ? Icons.emoji_events_rounded
-                      : Icons.lock_outline_rounded,
-                  color: ach.isUnlocked ? Colors.amber : Colors.grey,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ach.title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ach.description,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-
-                    // Progress indicators if locked
-                    if (!ach.isUnlocked) ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Progress: ${(progressVal * 100).toStringAsFixed(0)}%',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            '${currentValue.toStringAsFixed(currentValue % 1 == 0 ? 0 : 1)}/${ach.targetValue.toStringAsFixed(ach.targetValue % 1 == 0 ? 0 : 1)}',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: progressVal,
-                          minHeight: 4,
-                          backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                          valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-
-                    Row(
-                      children: [
-                        const Icon(Icons.monetization_on, color: Colors.amber, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          '+${ach.coinReward}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[300] : Colors.grey[700],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        const Icon(Icons.military_tech_rounded, color: Colors.orange, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          '+${ach.trophyReward} Trophies',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[300] : Colors.grey[700],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 220,
+              child: _chartType == 'line'
+                  ? _buildLineChart(data, colors, isDark)
+                  : _buildBarChart(data, colors, isDark),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  void _showAchievementUnlockedDialog(BuildContext context, List<TrackerAchievement> achievements, AppThemeColors colors, bool isDark) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: isDark ? const Color(0xFF1E1E24) : Colors.white,
-        title: Column(
-          children: [
-            const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 50),
-            const SizedBox(height: 8),
-            Text(
-              'Achievement Unlocked!',
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: achievements.map((ach) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.amber.withValues(alpha: 0.15)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            ach.title,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            ach.description,
-                            style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              const Icon(Icons.monetization_on, color: Colors.amber, size: 12),
-                              const SizedBox(width: 4),
-                              Text('+${ach.coinReward}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                              const SizedBox(width: 12),
-                              Icon(
-                                ach.trophyReward > 0 ? Icons.military_tech_rounded : Icons.info_outline_rounded,
-                                color: ach.trophyReward > 0 ? Colors.orange : Colors.grey,
-                                size: 12,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                ach.trophyReward > 0 ? '+${ach.trophyReward} Trophies' : 'Casual Goal (0 Trophies)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: ach.trophyReward > 0 ? null : Colors.grey,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Awesome!'),
+  Widget _buildLineChart(List<Map<String, dynamic>> data, AppThemeColors colors, bool isDark) {
+    return LineChart(
+      LineChartData(
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (value) => FlLine(
+            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+            strokeWidth: 1,
           ),
-        ],
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              getTitlesWidget: (val, meta) {
+                final idx = val.toInt();
+                if (idx < 0 || idx >= data.length) return const SizedBox.shrink();
+                final label = data[idx]['label'].toString();
+                final parts = label.split('-');
+                final shortLabel = parts.length >= 3 ? '${parts[1]}/${parts[2]}' : label;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8.0),
+                  child: Text(
+                    shortLabel,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        lineBarsData: _selectedChartFields.map((fieldId) {
+          final color = _fieldColors[fieldId] ?? colors.primary;
+          final spots = <FlSpot>[];
+
+          for (int i = 0; i < data.length; i++) {
+            final y = (data[i][fieldId] as double?) ?? 0.0;
+            spots.add(FlSpot(i.toDouble(), y));
+          }
+
+          return LineChartBarData(
+            spots: spots,
+            isCurved: true,
+            color: color,
+            barWidth: 3,
+            isStrokeCapRound: true,
+            dotData: const FlDotData(show: true),
+            belowBarData: BarAreaData(
+              show: true,
+              color: color.withValues(alpha: 0.15),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildBarChart(List<Map<String, dynamic>> data, AppThemeColors colors, bool isDark) {
+    return BarChart(
+      BarChartData(
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (value) => FlLine(
+            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+            strokeWidth: 1,
+          ),
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              getTitlesWidget: (val, meta) {
+                final idx = val.toInt();
+                if (idx < 0 || idx >= data.length) return const SizedBox.shrink();
+                final label = data[idx]['label'].toString();
+                final parts = label.split('-');
+                final shortLabel = parts.length >= 3 ? '${parts[1]}/${parts[2]}' : label;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8.0),
+                  child: Text(
+                    shortLabel,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        barGroups: List.generate(data.length, (i) {
+          return BarChartGroupData(
+            x: i,
+            barRods: _selectedChartFields.map((fieldId) {
+              final color = _fieldColors[fieldId] ?? colors.primary;
+              final y = (data[i][fieldId] as double?) ?? 0.0;
+              return BarChartRodData(
+                toY: y,
+                color: color,
+                width: 12,
+                borderRadius: BorderRadius.circular(4),
+              );
+            }).toList(),
+          );
+        }),
       ),
     );
   }
