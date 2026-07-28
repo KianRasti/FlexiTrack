@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/app_state.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/theme.dart';
@@ -111,14 +113,18 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } else {
         // Sign In
-        await Supabase.instance.client.auth.signInWithPassword(
+        final response = await Supabase.instance.client.auth.signInWithPassword(
           email: _emailController.text.trim(),
           password: _passwordController.text.trim(),
         );
         
         await TelemetryService().logEvent('sign_in_success');
-        if (mounted) {
-          Navigator.pop(context);
+        if (mounted && response.user != null) {
+          final appState = Provider.of<AppState>(context, listen: false);
+          await appState.checkAndPromptLocalDataSync(context, response.user!.id);
+          if (mounted) {
+            Navigator.pop(context);
+          }
         }
       }
     } on AuthException catch (e) {
