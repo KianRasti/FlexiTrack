@@ -513,56 +513,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ],
-                const SizedBox(height: 12),
-                InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const CreateTrackerScreen(isDemoMode: true),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Interactive App Demo Tour 🚀',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : Colors.black,
-                              ),
-                            ),
-                            Text(
-                              'Replay the guided interactive demo tour & feature tutorial',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark ? Colors.grey[400] : Colors.grey[500],
-                              ),
-                            ),
-                          ],
-                        ),
-                        Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: colors.primary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+
                 const SizedBox(height: 12),
                 InkWell(
                   onTap: () async {

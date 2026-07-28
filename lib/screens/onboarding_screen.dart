@@ -172,7 +172,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     description: 'Learn how daily logging fuels your progress and unlocks bonus coin jackpots:',
                     child: Column(
                       children: [
-                        _buildFeatureRow(Icons.star_rounded, Colors.amber, 'Focus vs Flex Trackers', 'Star trackers to make them Focus items with daily mandated frequency for major Coin Jackpots!'),
+                        _buildFeatureRow(Icons.push_pin_rounded, Colors.amber, 'Pinned Priority Trackers', 'Pin your most active trackers to keep them right at the top of your home screen for quick access!'),
                         const SizedBox(height: 10),
                         _buildFeatureRow(Icons.emoji_events_rounded, Colors.amber, 'Target Goal Milestones', 'Set custom target goals (e.g. 7 entries or 50km distance) to unlock Golden Trophies 🏆 on your dashboard!'),
                         const SizedBox(height: 10),

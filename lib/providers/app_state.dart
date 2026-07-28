@@ -643,6 +643,49 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> checkAndPromptLocalDataSync(BuildContext context, String userId) async {
+    try {
+      final localTrackers = await _db.getTrackers();
+      if (localTrackers.isNotEmpty && context.mounted) {
+        final bool shouldSync = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.cloud_upload_rounded, color: Colors.blue),
+                SizedBox(width: 8),
+                Text('Sync Local Data?', style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            content: const Text(
+              'You have local offline trackers and logs on this device.\n\nWould you like to sync your existing local trackers to your cloud account?',
+              style: TextStyle(fontSize: 14, height: 1.4),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Skip Local Sync'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Sync to Account'),
+              ),
+            ],
+          ),
+        ) ?? false;
+
+        if (shouldSync) {
+          await _syncEngine.executeUpgrade(userId);
+        }
+      }
+      await _syncEngine.pullCloudToLocal();
+      await fetchData();
+    } catch (e) {
+      developer.log('Error in checkAndPromptLocalDataSync: $e', name: 'SyncEngine');
+    }
+  }
+
   Future<void> syncTrophyCount() async {
     try {
       final total = await _db.getCalculatedTrophyCount();

@@ -1095,8 +1095,8 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     await batch.commit();
 
-    // Insert or replace goal into tracker_goals table
-    final goalId = '${trackerId}_$conditionSuffix';
+    // Insert new goal into tracker_goals table
+    final goalId = uuid.v4();
     await db.insert('tracker_goals', {
       'id': goalId,
       'tracker_id': trackerId,
@@ -1108,7 +1108,7 @@ class LocalDatabaseService implements BaseDatabaseService {
       'final_time_days': finalTimeDays,
       'goal_set_at': goalSetAt.toIso8601String(),
       'is_deleted': 0,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
 
     // Sync primary tracker table row for backwards compatibility
     await db.update(

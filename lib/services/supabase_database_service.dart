@@ -266,7 +266,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
           .from('entries')
           .select()
           .eq('tracker_id', trackerId)
-          .eq('is_deleted', false)
+          .or('is_deleted.eq.false,is_deleted.is.null')
           .order('created_at', ascending: false);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))

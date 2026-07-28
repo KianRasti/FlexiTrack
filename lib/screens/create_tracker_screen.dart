@@ -100,6 +100,11 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty) return;
 
+    if (widget.isDemoMode) {
+      _executeDemoGeneration();
+      return;
+    }
+
     if (appState.isPro) {
       _executePromptGeneration(prompt);
       return;
@@ -120,16 +125,29 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       }
     }
 
-    _showAdwallAndExecute(
-      onAdComplete: () {
-        _executePromptGeneration(prompt);
-      },
-    );
+    _showAdwallAndExecute(prompt: prompt);
   }
 
-  void _showAdwallAndExecute({required VoidCallback onAdComplete}) async {
-    setState(() => _loading = true);
-    
+  void _showAdwallAndExecute({required String prompt}) async {
+    final appState = Provider.of<AppState>(context, listen: false);
+
+    setState(() {
+      _loading = true;
+      _messages.add(ChatMessage(role: 'user', content: prompt));
+      _promptController.clear();
+      _schema = null;
+      _nameController.clear();
+      _descController.clear();
+    });
+
+    // Start AI generation in background concurrently with ad playback
+    final Future<Map<String, dynamic>> genFuture = () async {
+      await TelemetryService().logEvent('ai_generation_started', payload: {'is_pro': appState.isPro});
+      final res = await AIService.generateTrackerSchema(_messages, appState.isPro);
+      await TelemetryService().logEvent('ai_generation_completed');
+      return res;
+    }();
+
     final bool adSuccess = await AdService.instance.showRewardedAd(
       onRewardEarned: () {
         developer.log('User watched ad to generate tracker schema', name: 'Monetization');
@@ -137,15 +155,38 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       onFailed: () {
         FlexiUI.showSnackBar(
           context,
-          message: 'No ads available currently. Please try again later or upgrade.',
+          message: 'No ads available currently. Proceeding with schema generation.',
           backgroundColor: Colors.orange,
         );
       },
     );
 
-    if (adSuccess) {
-      onAdComplete();
-    } else {
+    if (!adSuccess) {
+      // If ad failed completely to show, still resolve generation result or gracefully handle
+    }
+
+    try {
+      final schemaData = await genFuture;
+      if (!mounted) return;
+      setState(() {
+        _schema = schemaData;
+        _nameController.text = (_schema!['tracker_name'] ?? _schema!['title'] ?? '').toString();
+        _descController.text = (_schema!['description'] ?? '').toString();
+        _messages.add(
+          ChatMessage(role: 'assistant', content: jsonEncode(schemaData)),
+        );
+        if (appState.categories.isNotEmpty && _selectedCategory == null) {
+          _selectedCategory = appState.categories.first.id;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(error));
+      setState(() {
+        _promptController.text = prompt;
+        if (_messages.isNotEmpty) _messages.removeLast();
+      });
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }

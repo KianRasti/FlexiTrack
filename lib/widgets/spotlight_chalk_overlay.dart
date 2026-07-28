@@ -144,7 +144,7 @@ class _SpotlightChalkOverlayState extends State<SpotlightChalkOverlay> {
             key: _bannerKey,
             elevation: 12,
             borderRadius: BorderRadius.circular(18),
-            color: Colors.amber[900]?.withValues(alpha: 0.96) ?? Colors.amber,
+            color: const Color(0xFFD35400),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Column(

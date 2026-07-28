@@ -168,6 +168,7 @@ class SyncEngine {
       for (var entry in cloudEntries) {
         await _localDb.syncEntry(entry);
       }
+      await _localDb.recalculateTrackerStats(tracker.id);
     }
   }
 

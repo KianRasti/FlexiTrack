@@ -211,9 +211,10 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
   Future<void> _checkNotificationOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
-    final hasSeen = prefs.getBool('has_seen_tracker_notification_onboarding') ?? false;
+    final trackerKey = 'has_seen_notif_prompt_${_tracker.id}';
+    final hasSeen = prefs.getBool(trackerKey) ?? false;
     if (!hasSeen && mounted) {
-      await prefs.setBool('has_seen_tracker_notification_onboarding', true);
+      await prefs.setBool(trackerKey, true);
       if (mounted) {
         _showNotificationInfoDialog();
       }
@@ -542,33 +543,40 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       }
 
       if (mounted) {
-        final isBlossom = appState.activeTheme == 'blossom';
-        final streak = appState.dailyStreak;
-        final daysInLevel = streak == 0 ? 1 : ((streak - 1) % 7) + 1;
-        final questMsg = isBlossom
-            ? '🦋 Blossom Quest Advanced! Flower $daysInLevel/7 bloomed! (Streak: $streak Days)'
-            : '🚀 Quest Progress Advanced! Planet $daysInLevel/7 unlocked! (Streak: $streak Days)';
+        final prefs = await SharedPreferences.getInstance();
+        final todayStr = DateTime.now().toIso8601String().split('T').first;
+        final lastNotified = prefs.getString('last_quest_notified_date');
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: colors.primary,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            content: Row(
-              children: [
-                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    questMsg,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+        if (lastNotified != todayStr) {
+          await prefs.setString('last_quest_notified_date', todayStr);
+          final isBlossom = appState.activeTheme == 'blossom';
+          final streak = appState.dailyStreak;
+          final daysInLevel = streak == 0 ? 1 : ((streak - 1) % 7) + 1;
+          final questMsg = isBlossom
+              ? '🦋 Blossom Quest Advanced! Flower $daysInLevel/7 bloomed! (Streak: $streak Days)'
+              : '🚀 Quest Progress Advanced! Planet $daysInLevel/7 unlocked! (Streak: $streak Days)';
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: colors.primary,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              content: Row(
+                children: [
+                  Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      questMsg,
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+              duration: const Duration(seconds: 4),
             ),
-            duration: const Duration(seconds: 4),
-          ),
-        );
+          );
+        }
       }
     } catch (e) {
       if (mounted) {

@@ -72,8 +72,9 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
         if (fieldId.isEmpty || seenIds.contains(fieldId)) {
           fieldId = 'field_${i}_${DateTime.now().millisecondsSinceEpoch}';
           dp['id'] = fieldId;
-          _dataPoints[i] = dp;
         }
+        dp['label'] = (dp['label'] ?? dp['name'] ?? dp['title'] ?? 'Field ${i + 1}').toString();
+        _dataPoints[i] = dp;
         seenIds.add(fieldId);
       }
     }
@@ -360,7 +361,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                       const SizedBox(height: 8),
                       TextField(
                         controller: TextEditingController(
-                          text: dp['label']?.toString(),
+                          text: (dp['label'] ?? dp['name'] ?? dp['title'] ?? '').toString(),
                         ),
                         decoration: const InputDecoration(
                           labelText: 'Label (e.g. Weight)',

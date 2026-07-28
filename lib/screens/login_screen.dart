@@ -111,14 +111,18 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } else {
         // Sign In
-        await Supabase.instance.client.auth.signInWithPassword(
+        final response = await Supabase.instance.client.auth.signInWithPassword(
           email: _emailController.text.trim(),
           password: _passwordController.text.trim(),
         );
         
         await TelemetryService().logEvent('sign_in_success');
-        if (mounted) {
-          Navigator.pop(context);
+        if (mounted && response.user != null) {
+          final appState = Provider.of<AppState>(context, listen: false);
+          await appState.checkAndPromptLocalDataSync(context, response.user!.id);
+          if (mounted) {
+            Navigator.pop(context);
+          }
         }
       }
     } on AuthException catch (e) {
