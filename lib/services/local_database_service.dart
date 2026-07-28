@@ -493,6 +493,64 @@ class LocalDatabaseService implements BaseDatabaseService {
   }
 
   @override
+  Future<void> recalculateTrackerStats(String trackerId) async {
+    try {
+      final db = await database;
+      final entries = await db.query(
+        'entries',
+        where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)',
+        whereArgs: [trackerId],
+        orderBy: "COALESCE(system_created_at, created_at) ASC",
+      );
+
+      final totalLogs = entries.length;
+      int currentStreak = 0;
+      int maxStreak = 0;
+      DateTime? lastLoggedAt;
+
+      DateTime? prevDate;
+      for (var entry in entries) {
+        final rawDate = entry['system_created_at'] ?? entry['created_at'];
+        if (rawDate != null) {
+          final dt = DateTime.tryParse(rawDate.toString());
+          if (dt != null) {
+            final dateOnly = DateTime(dt.year, dt.month, dt.day);
+            lastLoggedAt = dt;
+            if (prevDate == null) {
+              currentStreak = 1;
+            } else {
+              final diff = dateOnly.difference(prevDate).inDays;
+              if (diff == 1) {
+                currentStreak++;
+              } else if (diff > 1) {
+                currentStreak = 1;
+              }
+            }
+            prevDate = dateOnly;
+            if (currentStreak > maxStreak) {
+              maxStreak = currentStreak;
+            }
+          }
+        }
+      }
+
+      await db.update(
+        'trackers',
+        {
+          'total_logs': totalLogs,
+          'current_streak': currentStreak,
+          'max_streak': maxStreak,
+          if (lastLoggedAt != null) 'last_logged_at': lastLoggedAt.toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [trackerId],
+      );
+    } catch (e) {
+      developer.log('Error recalculating tracker stats for $trackerId: $e', name: 'Database');
+    }
+  }
+
+  @override
   Future<List<Tracker>> getTrackers() async {
     final db = await database;
     final result = await db.query(
@@ -503,6 +561,25 @@ class LocalDatabaseService implements BaseDatabaseService {
     final List<Tracker> trackers = [];
     for (var row in result) {
       final trackerId = row['id'] as String;
+      
+      // Self-heal tracker statistics if entries exist but total_logs in DB is 0
+      final rawTotalLogs = (row['total_logs'] as num?)?.toInt() ?? 0;
+      if (rawTotalLogs == 0) {
+        final entryCheck = await db.query(
+          'entries',
+          where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)',
+          whereArgs: [trackerId],
+          limit: 1,
+        );
+        if (entryCheck.isNotEmpty) {
+          await recalculateTrackerStats(trackerId);
+          final refreshed = await db.query('trackers', where: 'id = ?', whereArgs: [trackerId]);
+          if (refreshed.isNotEmpty) {
+            row = refreshed.first;
+          }
+        }
+      }
+
       List<TrackerGoal> goalsList = [];
       try {
         final goalsResult = await db.query('tracker_goals', where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)', whereArgs: [trackerId]);
@@ -519,15 +596,33 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<Tracker?> getTracker(String id) async {
     final db = await database;
-    final result = await db.query('trackers', where: 'id = ?', whereArgs: [id]);
+    var result = await db.query('trackers', where: 'id = ?', whereArgs: [id]);
     if (result.isNotEmpty) {
+      var row = result.first;
+      final rawTotalLogs = (row['total_logs'] as num?)?.toInt() ?? 0;
+      if (rawTotalLogs == 0) {
+        final entryCheck = await db.query(
+          'entries',
+          where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (entryCheck.isNotEmpty) {
+          await recalculateTrackerStats(id);
+          final refreshed = await db.query('trackers', where: 'id = ?', whereArgs: [id]);
+          if (refreshed.isNotEmpty) {
+            row = refreshed.first;
+          }
+        }
+      }
+
       List<TrackerGoal> goalsList = [];
       try {
         final goalsResult = await db.query('tracker_goals', where: 'tracker_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)', whereArgs: [id]);
         goalsList = goalsResult.map((g) => TrackerGoal.fromMap(g)).toList();
       } catch (_) {}
       
-      final mapCopy = Map<String, dynamic>.from(result.first);
+      final mapCopy = Map<String, dynamic>.from(row);
       mapCopy['active_goals'] = goalsList.map((g) => g.toMap()).toList();
       return Tracker.fromMap(mapCopy);
     }
@@ -1148,6 +1243,19 @@ class LocalDatabaseService implements BaseDatabaseService {
       maxStreak = currentStreak;
     }
     totalLogs++;
+
+    // Persist updated logs count and streak statistics directly into SQLite trackers table
+    await db.update(
+      'trackers',
+      {
+        'total_logs': totalLogs,
+        'current_streak': currentStreak,
+        'max_streak': maxStreak,
+        'last_logged_at': logDate.toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [trackerId],
+    );
 
     // 1. Fetch all active goals for this tracker to evaluate values
     final activeGoals = await db.query('tracker_goals', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);

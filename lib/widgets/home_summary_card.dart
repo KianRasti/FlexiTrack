@@ -224,8 +224,10 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isBlossom = appState.activeTheme == 'blossom';
 
-    // Cumulative Active Days Logged Progression (No Reset Punishment!)
     int activeLoggedDays = 0;
+    if (appState.profile != null && appState.profile!.streakCount > 0) {
+      activeLoggedDays = appState.profile!.streakCount;
+    }
     for (var t in appState.trackers) {
       activeLoggedDays = math.max(activeLoggedDays, t.totalLogs);
       activeLoggedDays = math.max(activeLoggedDays, t.currentStreak);
