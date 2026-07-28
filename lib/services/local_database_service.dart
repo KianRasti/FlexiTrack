@@ -492,7 +492,6 @@ class LocalDatabaseService implements BaseDatabaseService {
     await db.delete('categories', where: 'id = ?', whereArgs: [id]);
   }
 
-  @override
   Future<void> recalculateTrackerStats(String trackerId) async {
     try {
       final db = await database;
