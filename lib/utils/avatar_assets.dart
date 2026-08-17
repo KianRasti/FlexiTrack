@@ -47,6 +47,7 @@ class AvatarLibrary {
     AvatarAsset(apiValue: 'theCaesar', label: 'Caesar'),
     AvatarAsset(apiValue: 'theCaesarAndSidePart', label: 'Caesar Side'),
     AvatarAsset(apiValue: 'turban', label: 'Turban', coinPrice: 30),
+    AvatarAsset(apiValue: 'cyber_beanie_01', label: 'Cyberpunk Neon Beanie', coinPrice: 220),
     AvatarAsset(apiValue: 'winterHat1', label: 'Beanie 01', coinPrice: 50),
     AvatarAsset(apiValue: 'winterHat02', label: 'Beanie 02', coinPrice: 50),
     AvatarAsset(apiValue: 'winterHat03', label: 'Beanie 03', coinPrice: 50),
@@ -54,6 +55,7 @@ class AvatarLibrary {
   ];
 
   static const List<AvatarAsset> clothing = [
+    AvatarAsset(apiValue: 'cyber_hoodie_01', label: 'Neon Cyber-Hoodie', coinPrice: 200),
     AvatarAsset(apiValue: 'hoodie', label: 'Hoodie'),
     AvatarAsset(apiValue: 'blazerAndShirt', label: 'Blazer', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'blazerAndSweater', label: 'Blazer Sweater', isPremium: true, isProExclusive: true),
@@ -67,6 +69,7 @@ class AvatarLibrary {
 
   static const List<AvatarAsset> accessories = [
     AvatarAsset(apiValue: 'blank', label: 'None'),
+    AvatarAsset(apiValue: 'cyberpunk_glasses_01', label: 'Cyberpunk Glasses', coinPrice: 250),
     AvatarAsset(apiValue: 'kurt', label: 'Kurt'),
     AvatarAsset(apiValue: 'prescription01', label: 'Glasses 01'),
     AvatarAsset(apiValue: 'prescription02', label: 'Glasses 02'),

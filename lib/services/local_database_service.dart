@@ -1095,6 +1095,21 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     await batch.commit();
 
+    // Delete existing goal for the SAME metric if it already exists (to update it)
+    if (targetFieldId != null) {
+      await db.delete(
+        'tracker_goals',
+        where: 'tracker_id = ? AND target_field_id = ?',
+        whereArgs: [trackerId, targetFieldId],
+      );
+    } else {
+      await db.delete(
+        'tracker_goals',
+        where: 'tracker_id = ? AND (target_field_id IS NULL OR target_field_id = "")',
+        whereArgs: [trackerId],
+      );
+    }
+
     // Insert new goal into tracker_goals table
     final goalId = uuid.v4();
     await db.insert('tracker_goals', {

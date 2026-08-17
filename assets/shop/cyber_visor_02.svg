@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280" fill="none">
+  <g id="item_cyber_visor_02">
+    <!-- Outer Glow -->
+    <path d="M72 108 L208 108 L200 138 L178 150 L102 150 L80 138 Z" stroke="#00E5FF" stroke-width="6" stroke-linejoin="round" opacity="0.4" filter="blur(3px)"/>
+
+    <!-- Frame -->
+    <path d="M68 106 C68 106 140 102 212 106 L204 140 C198 148 186 152 176 152 L104 152 C94 152 82 148 76 140 Z" fill="#0D0E15" stroke="#1F2333" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- Lens Gradient -->
+    <path id="visor_lens" d="M72 109 L208 109 L200 138 C195 145 184 148 175 148 L105 148 C96 148 85 145 80 138 Z" fill="url(#cyber_visor_grad)"/>
+
+    <!-- HUD Lines -->
+    <path d="M82 116 L198 116 M86 122 L130 122 M150 122 L194 122 M94 138 L122 138 M158 138 L186 138" stroke="#00E5FF" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- Side Accents -->
+    <rect x="62" y="106" width="10" height="12" rx="2" fill="#151822" stroke="#00E5FF" stroke-width="1"/>
+    <rect x="208" y="106" width="10" height="12" rx="2" fill="#151822" stroke="#00E5FF" stroke-width="1"/>
+
+    <!-- Center Pin -->
+    <rect x="136" y="105" width="8" height="5" rx="1" fill="#FF0055"/>
+
+    <!-- Specular Highlights -->
+    <path d="M78 111 L124 111 L94 144 L76 134 Z" fill="#FFFFFF" opacity="0.25"/>
+    <path d="M136 111 L152 111 L140 126 L124 126 Z" fill="#FFFFFF" opacity="0.15"/>
+  </g>
+
+  <defs>
+    <linearGradient id="cyber_visor_grad" x1="72" y1="109" x2="208" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF0055"/>
+      <stop offset="50%" stop-color="#7A00FF"/>
+      <stop offset="100%" stop-color="#00E5FF"/>
+    </linearGradient>
+  </defs>
+</svg>

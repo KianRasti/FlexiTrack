@@ -118,6 +118,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
         if (localTracker != null) {
           mergedTrackers.add(tracker.copyWith(
             pinned: localTracker.pinned,
+            activeGoals: localTracker.activeGoals,
           ));
         } else {
           await LocalDatabaseService.instance.syncTracker(tracker);
@@ -148,6 +149,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       if (localTracker != null) {
         return tracker.copyWith(
           pinned: localTracker.pinned,
+          activeGoals: localTracker.activeGoals,
         );
       } else {
         await LocalDatabaseService.instance.syncTracker(tracker);
@@ -472,6 +474,38 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
     final userId = _userId;
     if (userId == null) return;
+
+    final goalSetAt = DateTime.now();
+
+    // 2. Insert/Upsert into Supabase tracker_goals table
+    try {
+      if (targetFieldId != null) {
+        await _client.from('tracker_goals')
+            .delete()
+            .eq('tracker_id', trackerId)
+            .eq('target_field_id', targetFieldId);
+      } else {
+        await _client.from('tracker_goals')
+            .delete()
+            .eq('tracker_id', trackerId)
+            .isFilter('target_field_id', null);
+      }
+
+      await _client.from('tracker_goals').insert({
+        'tracker_id': trackerId,
+        'target_field_id': targetFieldId,
+        'goal_mode': goalMode,
+        'end_goal': endGoal,
+        'start_goal': startGoal ?? 0.0,
+        'activity_type': activityType,
+        'final_time_days': finalTimeDays,
+        'goal_set_at': goalSetAt.toIso8601String(),
+        'is_deleted': false,
+      });
+    } catch (e) {
+      developer.log('Supabase setTrackerGoal error: $e', name: 'Supabase');
+    }
+
     try {
       await _client.from('trackers').update({
         'target_field_id': targetFieldId,
@@ -480,9 +514,6 @@ class SupabaseDatabaseService implements BaseDatabaseService {
         'start_goal': startGoal,
         'activity_type': activityType,
         'final_time_days': finalTimeDays,
-        'total_logs': 0,
-        'current_streak': 0,
-        'max_streak': 0,
       }).eq('id', trackerId);
     } catch (_) {}
 
@@ -506,6 +537,20 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
     final userId = _userId;
     if (userId == null) return;
+    try {
+      if (targetFieldId != null) {
+        await _client.from('tracker_goals')
+            .delete()
+            .eq('tracker_id', trackerId)
+            .eq('target_field_id', targetFieldId);
+      } else {
+        await _client.from('tracker_goals')
+            .delete()
+            .eq('tracker_id', trackerId)
+            .isFilter('target_field_id', null);
+      }
+    } catch (_) {}
+
     try {
       await _client.from('trackers').update({
         'end_goal': null,

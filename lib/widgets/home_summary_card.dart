@@ -52,7 +52,11 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
       final prefs = await SharedPreferences.getInstance();
       setState(() {
         _currentMode = prefs.getString('home_summary_card_mode') ?? 'galaxy';
+        _isFullCardMode = prefs.getBool('home_summary_card_full_mode') ?? false;
       });
+      if (_isFullCardMode) {
+        _resetHideTimer();
+      }
     } catch (_) {}
   }
 
@@ -64,9 +68,10 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
     } catch (_) {}
   }
 
-  void _toggleFullCardMode() {
+  void _toggleFullCardMode() async {
+    final nextState = !_isFullCardMode;
     setState(() {
-      _isFullCardMode = !_isFullCardMode;
+      _isFullCardMode = nextState;
       _showOverlayControls = true;
     });
     if (_isFullCardMode) {
@@ -74,6 +79,11 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
     } else {
       _hideControlsTimer?.cancel();
     }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('home_summary_card_full_mode', nextState);
+    } catch (_) {}
   }
 
   void _onCardTap() {
@@ -224,15 +234,7 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isBlossom = appState.activeTheme == 'blossom';
 
-    int activeLoggedDays = 0;
-    if (appState.profile != null && appState.profile!.streakCount > 0) {
-      activeLoggedDays = appState.profile!.streakCount;
-    }
-    for (var t in appState.trackers) {
-      activeLoggedDays = math.max(activeLoggedDays, t.totalLogs);
-      activeLoggedDays = math.max(activeLoggedDays, t.currentStreak);
-    }
-    final effectiveStreakDays = activeLoggedDays;
+    final effectiveStreakDays = math.max(0, appState.totalActiveLoggedDays);
     final stage = effectiveStreakDays == 0 ? 1 : ((effectiveStreakDays - 1) ~/ 7) + 1;
     final daysInCurrentLevel = effectiveStreakDays == 0 ? 0 : ((effectiveStreakDays - 1) % 7) + 1;
 

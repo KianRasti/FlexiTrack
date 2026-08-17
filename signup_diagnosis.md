@@ -1,17 +1,18 @@
 # FlexiTrack — Authentication & Signup Diagnostic Report
 
-This report documents the diagnostic findings and resolution steps for authentication, sign-up, and Google OAuth issues in **FlexiTrack** (`v1.0.0+21`).
+This report documents the diagnostic findings, resolution steps, and architecture for authentication, sign-up, Google OAuth, and secure sign-out in **FlexiTrack** (`v1.0.0+31`).
 
 ---
 
 ## 🔍 Diagnosis Summary
 
-Direct diagnostic inspection of the **Supabase Project (`xpcrkseelgwcbfqzkjzm`)** database schemas, RLS policies, constraints, and audit logs revealed two primary authentication failure modes:
+Direct diagnostic inspection of the **Supabase Project (`xpcrkseelgwcbfqzkjzm`)** database schemas, RLS policies, constraints, and audit logs revealed two primary authentication failure modes and their implemented solutions:
 
 ### 1. Google Sign-In Release Mode Failure (SHA-1 Mismatch)
 * **Symptom:** Google Sign-in operates correctly in debug builds but fails immediately in production release builds.
 * **Root Cause:** Google OAuth checks the application package name (`com.kitech.flexitrack`) and the signing certificate SHA-1 fingerprint. Production builds are signed with the release keystore (`android/app/flexitrack.jks`) or Google Play App Signing certificates, which differ from the debug keystore.
-* **Resolution:** Both the local release keystore SHA-1 and the Google Play App Signing SHA-1 must be registered as **Android Client IDs** inside the Google Cloud Console.
+* **Resolution:** Both the local release keystore SHA-1 and the Google Play App Signing SHA-1 are registered as **Android Client IDs** inside the Google Cloud Console.
+* **Google Sign-In Pipeline (`AuthService`):** Implements `google_sign_in: ^7.2.0` with `signInWithIdToken` and automated profile backfilling ("Zombie Account Patch").
 
 ### 2. Email Sign-Up 422 Error (Unprocessable Entity)
 * **Symptom:** Supabase `/signup` REST API calls return HTTP `422`.
@@ -19,6 +20,7 @@ Direct diagnostic inspection of the **Supabase Project (`xpcrkseelgwcbfqzkjzm`)*
   1. **Username Uniqueness Constraint:** The public `profiles` table enforces `UNIQUE(username)`. If a user selects an existing username during email registration, the database trigger (`handle_new_user`) throws an unhandled constraint exception that rolls back the transaction with HTTP 422.
   2. **Email Confirmation Enforcement:** If "Confirm email" is enabled in Supabase, newly registered users remain unconfirmed and cannot authenticate until verifying their email address.
   3. **Signup Toggle State:** If "Allow new users to sign up" is disabled in Supabase, signups are rejected.
+* **Resolution:** Implemented client-side pre-flight duplicate username check in `lib/screens/login_screen.dart` querying `profiles` table before calling `signUp()`.
 
 ---
 
@@ -74,8 +76,16 @@ if (existing != null) {
 
 ---
 
-## 🔐 Deep-Link Password Recovery Verification
+## 🔐 Deep-Link Password Recovery & Secure Sign-Out
 
-FlexiTrack handles password reset emails via deep links:
+### Password Reset Deep Link:
 * Scheme: `flexitrack://reset-password`
 * Handler: Configured in `lib/main.dart` using `AppLinks` and observed via `AppState.passwordRecoveryPending`. Automatically displays `UpdatePasswordScreen` when triggered.
+
+### Secure Sign-Out Protocol (`AuthService.signOutUser`):
+1. Signs out of Supabase auth session.
+2. Clears all SharedPreferences user state.
+3. Wipes local SQLite database via `LocalDatabaseService.instance.wipeDatabase()`.
+4. Cancels all scheduled OS alarms via `NotificationService().cancelAllNotifications()`.
+5. Resets in-memory `AppState`.
+6. Signs in anonymously to ensure seamless guest tracker functionality.

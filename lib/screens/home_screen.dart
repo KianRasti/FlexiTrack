@@ -26,6 +26,7 @@ import 'dart:developer' as developer;
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/app_scrollable_container.dart';
+import '../widgets/custom_avatar_renderer.dart';
 
 class HomeScreen extends StatefulWidget {
   final GlobalKey? summaryCardKey;
@@ -261,15 +262,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Row(
                         children: [
-                          CircleAvatar(
-                            radius: 20,
-                            backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                            backgroundImage: appState.userAvatar.startsWith('http')
-                                ? NetworkImage(appState.userAvatar) as ImageProvider
-                                : File(appState.userAvatar).existsSync()
-                                    ? FileImage(File(appState.userAvatar)) as ImageProvider
-                                    // THE FALLBACK: Default DiceBear
-                                    : const NetworkImage('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340') as ImageProvider,
+                          ClipOval(
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: appState.userAvatar.isNotEmpty && File(appState.userAvatar).existsSync()
+                                  ? Image.file(File(appState.userAvatar), fit: BoxFit.cover)
+                                  : CustomAvatarRenderer(
+                                      avatarState: appState.profile?.avatarState != null
+                                          ? Map<String, String>.from(appState.profile!.avatarState!.map((k, v) => MapEntry(k, v.toString())))
+                                          : {'seed': 'default'},
+                                      equippedCustomItems: appState.getEquippedCustomItems(),
+                                      size: 40,
+                                    ),
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Column(

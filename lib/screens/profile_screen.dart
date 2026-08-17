@@ -21,6 +21,7 @@ import 'package:intl/intl.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/sakura_background.dart';
+import '../widgets/custom_avatar_renderer.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -80,13 +81,107 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     // Refresh server shop catalog when Profile screen opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && appState.shopItems.isEmpty) {
+      if (mounted) {
         appState.fetchShopCatalog();
       }
     });
   }
 
+  String _sanitizeVariant(String category, String? value) {
+    if (value == null || value == 'blank') return 'blank';
+    switch (category) {
+      case 'accessories':
+        const allowed = {'eyepatch', 'kurt', 'prescription01', 'prescription02', 'round', 'sunglasses', 'wayfarers'};
+        return allowed.contains(value) ? value : 'blank';
+      case 'top':
+        const allowed = {'shortFlat', 'shaggyMullet', 'bigHair', 'bob', 'bun', 'curly', 'curvy', 'dreads', 'dreads01', 'dreads02', 'frida', 'frizzle', 'fro', 'froBand', 'hat', 'hijab', 'longButNotTooLong', 'miaWallace', 'shaggy', 'shavedSides', 'shortCurly', 'shortRound', 'shortWaved', 'sides', 'straight01', 'straight02', 'straightAndStrand', 'theCaesar', 'theCaesarAndSidePart', 'turban', 'winterHat1', 'winterHat02', 'winterHat03', 'winterHat04'};
+        return allowed.contains(value) ? value : 'shortFlat';
+      case 'clothing':
+        const allowed = {'hoodie', 'blazerAndShirt', 'blazerAndSweater', 'collarAndSweater', 'graphicShirt', 'overall', 'shirtCrewNeck', 'shirtScoopNeck', 'shirtVNeck'};
+        return allowed.contains(value) ? value : 'shirtCrewNeck';
+      case 'facialHair':
+        const allowed = {'beardLight', 'beardMajestic', 'beardMedium', 'moustacheFancy', 'moustacheMagnum'};
+        return allowed.contains(value) ? value : 'blank';
+      case 'eyes':
+        const allowed = {'default', 'closed', 'cry', 'eyeRoll', 'happy', 'hearts', 'side', 'squint', 'surprised', 'wink', 'winkWacky', 'xDizzy'};
+        return allowed.contains(value) ? value : 'default';
+      case 'eyebrows':
+        const allowed = {'default', 'angry', 'angryNatural', 'defaultNatural', 'flatNatural', 'frownNatural', 'raisedExcited', 'raisedExcitedNatural', 'sadConcerned', 'sadConcernedNatural', 'unibrowNatural', 'upDown', 'upDownNatural'};
+        return allowed.contains(value) ? value : 'default';
+      case 'mouth':
+        const allowed = {'default', 'concerned', 'disbelief', 'eating', 'grimace', 'sad', 'screamOpen', 'serious', 'smile', 'twinkle', 'vomit'};
+        return allowed.contains(value) ? value : 'default';
+      default:
+        return value;
+    }
+  }
+
+  List<ShopItem> _getEquippedCustomItems(AppState appState) {
+    final List<ShopItem> equippedCustoms = [];
+    for (final value in _avatarState.values) {
+      bool found = false;
+      for (final shopItem in appState.shopItems) {
+        if (shopItem.assetVariantId == value && shopItem.isCustom) {
+          equippedCustoms.add(shopItem);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        if (value == 'cyberpunk_glasses_01') {
+          equippedCustoms.add(ShopItem(
+            id: 'cyberpunk_glasses_01',
+            assetCategory: 'accessories',
+            assetVariantId: 'cyberpunk_glasses_01',
+            name: 'Cyberpunk Glasses',
+            priceCoins: 250,
+            isProExclusive: false,
+            createdAt: DateTime.now(),
+            isCustom: true,
+            customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_visor_02.svg',
+            layerPriority: 6,
+          ));
+        } else if (value == 'cyber_hoodie_01') {
+          equippedCustoms.add(ShopItem(
+            id: 'cyber_hoodie_01',
+            assetCategory: 'clothing',
+            assetVariantId: 'cyber_hoodie_01',
+            name: 'Neon Cyber-Hoodie',
+            priceCoins: 200,
+            isProExclusive: false,
+            createdAt: DateTime.now(),
+            isCustom: true,
+            customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_hoodie_01.svg',
+            layerPriority: 3,
+          ));
+        } else if (value == 'cyber_beanie_01') {
+          equippedCustoms.add(ShopItem(
+            id: 'cyber_beanie_01',
+            assetCategory: 'top',
+            assetVariantId: 'cyber_beanie_01',
+            name: 'Cyberpunk Neon Beanie',
+            priceCoins: 220,
+            isProExclusive: false,
+            createdAt: DateTime.now(),
+            isCustom: true,
+            customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_beanie_01.svg',
+            layerPriority: 7,
+          ));
+        }
+      }
+    }
+    return equippedCustoms;
+  }
+
   DiceBearRequest get _currentDiceBearRequest {
+    final accessoriesVal = _sanitizeVariant('accessories', _avatarState['accessories']);
+    final facialHairVal = _sanitizeVariant('facialHair', _avatarState['facialHair']);
+    final topVal = _sanitizeVariant('top', _avatarState['top']);
+    final clothingVal = _sanitizeVariant('clothing', _avatarState['clothing']);
+    final eyesVal = _sanitizeVariant('eyes', _avatarState['eyes']);
+    final eyebrowsVal = _sanitizeVariant('eyebrows', _avatarState['eyebrows']);
+    final mouthVal = _sanitizeVariant('mouth', _avatarState['mouth']);
+
     return DiceBearRequest<DiceBearAvataaarsOptions>(
       style: DiceBearStyle.avataaars,
       coreOptions: DiceBearCoreOptions(
@@ -100,44 +195,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
         hatColor: [_avatarState['hatColor'] ?? '262e33'],
         accessoriesColor: [_avatarState['accessoriesColor'] ?? '262e33'],
         clothesColor: [_avatarState['clothingColor'] ?? '65c9ff'],
-        top: [_avatarState['top'] ?? 'shortFlat'],
-        clothing: [_avatarState['clothing'] ?? 'hoodie'],
-        accessories: (_avatarState['accessories'] ?? 'blank') == 'blank' ? [] : [_avatarState['accessories']!],
-        eyes: [_avatarState['eyes'] ?? 'default'],
-        eyebrows: [_avatarState['eyebrows'] ?? 'default'],
-        mouth: [_avatarState['mouth'] ?? 'default'],
-        facialHair: (_avatarState['facialHair'] ?? 'blank') == 'blank' ? [] : [_avatarState['facialHair']!],
-        accessoriesProbability: (_avatarState['accessories'] ?? 'blank') == 'blank' ? 0 : 100,
-        facialHairProbability: (_avatarState['facialHair'] ?? 'blank') == 'blank' ? 0 : 100,
+        top: [topVal],
+        clothing: [clothingVal],
+        accessories: accessoriesVal == 'blank' ? [] : [accessoriesVal],
+        eyes: [eyesVal],
+        eyebrows: [eyebrowsVal],
+        mouth: [mouthVal],
+        facialHair: facialHairVal == 'blank' ? [] : [facialHairVal],
+        accessoriesProbability: accessoriesVal == 'blank' ? 0 : 100,
+        facialHairProbability: facialHairVal == 'blank' ? 0 : 100,
       ),
     );
   }
 
-  /// Returns the active avatar asset list with premium items sorted to the top.
+  String _mapCategoryToDbKey(String category) {
+    switch (category) {
+      case 'Hair & Hats': return 'top';
+      case 'Clothing': return 'clothing';
+      case 'Accessories': return 'accessories';
+      case 'Eyes': return 'eyes';
+      case 'Eyebrows': return 'eyebrows';
+      case 'Mouth': return 'mouth';
+      case 'Facial Hair': return 'facialHair';
+      default: return 'top';
+    }
+  }
+
+  /// Returns the active avatar asset list dynamically populated from Supabase shop_items DB.
   List<AvatarAsset> _getActiveList(AppState appState) {
-    List<AvatarAsset> list;
+    List<AvatarAsset> staticList;
     switch (_activeCategory) {
-      case 'Hair & Hats': list = AvatarLibrary.tops; break;
-      case 'Clothing': list = AvatarLibrary.clothing; break;
-      case 'Accessories': list = AvatarLibrary.accessories; break;
-      case 'Eyes': list = AvatarLibrary.eyes; break;
-      case 'Eyebrows': list = AvatarLibrary.eyebrows; break;
-      case 'Mouth': list = AvatarLibrary.mouths; break;
-      case 'Facial Hair': list = AvatarLibrary.facialHair; break;
+      case 'Hair & Hats': staticList = AvatarLibrary.tops; break;
+      case 'Clothing': staticList = AvatarLibrary.clothing; break;
+      case 'Accessories': staticList = AvatarLibrary.accessories; break;
+      case 'Eyes': staticList = AvatarLibrary.eyes; break;
+      case 'Eyebrows': staticList = AvatarLibrary.eyebrows; break;
+      case 'Mouth': staticList = AvatarLibrary.mouths; break;
+      case 'Facial Hair': staticList = AvatarLibrary.facialHair; break;
       default: return [];
     }
 
+    final String dbCategory = _mapCategoryToDbKey(_activeCategory);
+
+    // Map server items for this category
+    final Map<String, AvatarAsset> combinedMap = {};
+
+    // 1. Add static defaults as base
+    for (final item in staticList) {
+      combinedMap[item.apiValue] = item;
+    }
+
+    // 2. Override / Add items dynamically from Supabase DB (appState.shopItems)
+    for (final shopItem in appState.shopItems) {
+      if (shopItem.assetCategory == dbCategory) {
+        combinedMap[shopItem.assetVariantId] = AvatarAsset(
+          apiValue: shopItem.assetVariantId,
+          label: shopItem.name,
+          coinPrice: shopItem.priceCoins,
+          isProExclusive: shopItem.isProExclusive,
+          isPremium: shopItem.isProExclusive || shopItem.priceCoins > 0,
+        );
+      }
+    }
+
+    List<AvatarAsset> resultList = combinedMap.values.toList();
+
     // Apply Shop filters
     if (_shopFilter == 'owned') {
-      list = list.where((a) => appState.isAvatarAssetUnlocked(a)).toList();
+      resultList = resultList.where((a) => appState.isAvatarAssetUnlocked(a)).toList();
     } else if (_shopFilter == 'shop') {
-      list = list.where((a) => a.coinPrice > 0 && !appState.isAvatarAssetUnlocked(a)).toList();
+      resultList = resultList.where((a) => a.coinPrice > 0 && !appState.isAvatarAssetUnlocked(a)).toList();
     } else if (_shopFilter == 'pro') {
-      list = list.where((a) => a.isProExclusive).toList();
+      resultList = resultList.where((a) => a.isProExclusive).toList();
     }
 
     // Premium/purchased items float to the top
-    return [...list.where((a) => a.isPremium || a.coinPrice > 0), ...list.where((a) => !a.isPremium && a.coinPrice == 0)];
+    return [...resultList.where((a) => a.isPremium || a.coinPrice > 0), ...resultList.where((a) => !a.isPremium && a.coinPrice == 0)];
   }
 
   String _getActiveStateKey() {
@@ -684,12 +817,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: ClipOval(
                           child: Container(
                             color: isDark ? Colors.grey[800] : Colors.grey[200],
-                            child: _currentAvatar.startsWith('http')
-                                ? Image.network(_currentAvatar, fit: BoxFit.cover)
-                                : _currentAvatar.isNotEmpty && File(_currentAvatar).existsSync()
-                                    ? Image.file(File(_currentAvatar), fit: BoxFit.cover)
-                                    // THE FALLBACK: Generate default DiceBear if data is wiped
-                                    : Image.network('https://api.dicebear.com/9.x/avataaars/png?seed=guest&size=340', fit: BoxFit.cover),
+                            child: _currentAvatar.isNotEmpty && File(_currentAvatar).existsSync()
+                                ? Image.file(File(_currentAvatar), fit: BoxFit.cover)
+                                : (_currentAvatar.isNotEmpty && !_currentAvatar.contains('dicebear.com') && _currentAvatar.startsWith('http'))
+                                    ? Image.network(_currentAvatar, fit: BoxFit.cover)
+                                    : CustomAvatarRenderer(
+                                        avatarState: (displayProfile?.avatarState != null && displayProfile!.avatarState!.isNotEmpty)
+                                            ? Map<String, String>.from(displayProfile.avatarState!.map((k, v) => MapEntry(k, v.toString())))
+                                            : _avatarState,
+                                        equippedCustomItems: _getEquippedCustomItems(appState),
+                                        size: 96,
+                                      ),
                           ),
                         ),
                       ),
@@ -805,12 +943,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           AnimatedSwitcher(
                             duration: const Duration(milliseconds: 200),
-                            child: _currentDiceBearRequest.toImage(
-                              key: ValueKey(_currentDiceBearRequest.uri.toString()), // Forces animation on change
-                              width: 150,
-                              height: 150,
-                              fit: BoxFit.contain,
-                              placeholderBuilder: (context) => const Center(child: CircularProgressIndicator()),
+                            child: CustomAvatarRenderer(
+                              key: ValueKey(_avatarState.values.join('_')),
+                              avatarState: _avatarState,
+                              equippedCustomItems: _getEquippedCustomItems(appState),
+                              size: 150,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -905,7 +1042,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             final String stateKey = _getActiveStateKey();
                             final bool isSelected = _avatarState[stateKey] == asset.apiValue;
 
-                            // MINI AVATAR HACK: Show what the user would look like WITH THIS ITEM
+                            // Check if item is a custom SVG item
+                            ShopItem? customShopItem;
+                            try {
+                              customShopItem = appState.shopItems.firstWhere(
+                                (item) => item.assetVariantId == asset.apiValue && item.isCustom,
+                              );
+                            } catch (_) {
+                              if (asset.apiValue == 'cyberpunk_glasses_01') {
+                                customShopItem = ShopItem(
+                                  id: 'cyberpunk_glasses_01',
+                                  assetCategory: 'accessories',
+                                  assetVariantId: 'cyberpunk_glasses_01',
+                                  name: 'Cyberpunk Glasses',
+                                  priceCoins: 250,
+                                  isProExclusive: false,
+                                  createdAt: DateTime.now(),
+                                  isCustom: true,
+                                  customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_visor_02.svg',
+                                  layerPriority: 6,
+                                );
+                              } else if (asset.apiValue == 'cyber_hoodie_01') {
+                                customShopItem = ShopItem(
+                                  id: 'cyber_hoodie_01',
+                                  assetCategory: 'clothing',
+                                  assetVariantId: 'cyber_hoodie_01',
+                                  name: 'Neon Cyber-Hoodie',
+                                  priceCoins: 200,
+                                  isProExclusive: false,
+                                  createdAt: DateTime.now(),
+                                  isCustom: true,
+                                  customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_hoodie_01.svg',
+                                  layerPriority: 3,
+                                );
+                              } else if (asset.apiValue == 'cyber_beanie_01') {
+                                customShopItem = ShopItem(
+                                  id: 'cyber_beanie_01',
+                                  assetCategory: 'top',
+                                  assetVariantId: 'cyber_beanie_01',
+                                  name: 'Cyberpunk Neon Beanie',
+                                  priceCoins: 220,
+                                  isProExclusive: false,
+                                  createdAt: DateTime.now(),
+                                  isCustom: true,
+                                  customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_beanie_01.svg',
+                                  layerPriority: 7,
+                                );
+                              }
+                            }
+
+                            final previewState = Map<String, String>.from(_avatarState);
+                            previewState[stateKey] = asset.apiValue;
+
+                            final previewTop = _sanitizeVariant('top', previewState['top']);
+                            final previewClothing = _sanitizeVariant('clothing', previewState['clothing']);
+                            final previewAcc = _sanitizeVariant('accessories', previewState['accessories']);
+                            final previewEyes = _sanitizeVariant('eyes', previewState['eyes']);
+                            final previewBrows = _sanitizeVariant('eyebrows', previewState['eyebrows']);
+                            final previewMouth = _sanitizeVariant('mouth', previewState['mouth']);
+                            final previewFH = _sanitizeVariant('facialHair', previewState['facialHair']);
+
                             final previewRequest = DiceBearRequest<DiceBearAvataaarsOptions>(
                               style: DiceBearStyle.avataaars,
                               coreOptions: DiceBearCoreOptions(seed: _avatarState['seed'] ?? 'default'),
@@ -916,23 +1112,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 hatColor: [_avatarState['hatColor'] ?? '262e33'],
                                 accessoriesColor: [_avatarState['accessoriesColor'] ?? '262e33'],
                                 clothesColor: [_avatarState['clothingColor'] ?? '65c9ff'],
-                                top: stateKey == 'top' ? [asset.apiValue] : [_avatarState['top'] ?? 'shortFlat'],
-                                clothing: stateKey == 'clothing' ? [asset.apiValue] : [_avatarState['clothing'] ?? 'hoodie'],
-                                accessories: stateKey == 'accessories'
-                                    ? (asset.apiValue == 'blank' ? [] : [asset.apiValue])
-                                    : ((_avatarState['accessories'] ?? 'blank') == 'blank' ? [] : [_avatarState['accessories']!]),
-                                eyes: stateKey == 'eyes' ? [asset.apiValue] : [_avatarState['eyes'] ?? 'default'],
-                                eyebrows: stateKey == 'eyebrows' ? [asset.apiValue] : [_avatarState['eyebrows'] ?? 'default'],
-                                mouth: stateKey == 'mouth' ? [asset.apiValue] : [_avatarState['mouth'] ?? 'default'],
-                                facialHair: stateKey == 'facialHair'
-                                    ? (asset.apiValue == 'blank' ? [] : [asset.apiValue])
-                                    : ((_avatarState['facialHair'] ?? 'blank') == 'blank' ? [] : [_avatarState['facialHair']!]),
-                                accessoriesProbability: stateKey == 'accessories'
-                                    ? (asset.apiValue == 'blank' ? 0 : 100)
-                                    : ((_avatarState['accessories'] ?? 'blank') == 'blank' ? 0 : 100),
-                                facialHairProbability: stateKey == 'facialHair'
-                                    ? (asset.apiValue == 'blank' ? 0 : 100)
-                                    : ((_avatarState['facialHair'] ?? 'blank') == 'blank' ? 0 : 100),
+                                top: [previewTop],
+                                clothing: [previewClothing],
+                                accessories: previewAcc == 'blank' ? [] : [previewAcc],
+                                eyes: [previewEyes],
+                                eyebrows: [previewBrows],
+                                mouth: [previewMouth],
+                                facialHair: previewFH == 'blank' ? [] : [previewFH],
+                                accessoriesProbability: previewAcc == 'blank' ? 0 : 100,
+                                facialHairProbability: previewFH == 'blank' ? 0 : 100,
                               ),
                             );
 
@@ -968,7 +1156,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 child: Stack(
                                   children: [
                                     Center(
-                                      child: previewRequest.toImage(width: 70, height: 70),
+                                      child: customShopItem != null
+                                          ? CustomAvatarRenderer(
+                                              avatarState: previewState,
+                                              equippedCustomItems: [customShopItem],
+                                              size: 70,
+                                              backgroundColor: Colors.transparent,
+                                            )
+                                          : previewRequest.toImage(width: 70, height: 70),
                                     ),
                                     
                                     // Lock / Price Tags

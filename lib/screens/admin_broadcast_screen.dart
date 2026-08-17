@@ -76,25 +76,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
   }
 
   Future<void> _publishBroadcast() async {
-    final String? userEmail = _supabase.auth.currentUser?.email;
-    final List<String> allowedAdmins = [
-      'kianrasti@gmail.com',
-      'kian.rasti10@gmail.com',
-      'kitech.master@gmail.com',
-      'kian.rasti@std.yeditepe.edu.tr',
-    ];
-
-    if (userEmail == null || !allowedAdmins.contains(userEmail.toLowerCase())) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Access Denied: Account (${userEmail ?? "Guest"}) is not an authorized admin.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-      return;
-    }
+    if (!_checkAdminAuth()) return;
 
     if (_titleController.text.trim().isEmpty || _bodyController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -153,27 +135,110 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
     }
   }
 
-  Future<void> _toggleBroadcastStatus(SystemBroadcast broadcast) async {
-    try {
-      await _supabase
-          .from('system_broadcasts')
-          .update({'is_active': !broadcast.isActive})
-          .eq('id', broadcast.id);
+  bool _checkAdminAuth() {
+    final String? userEmail = _supabase.auth.currentUser?.email;
+    final List<String> allowedAdmins = [
+      'kianrasti@gmail.com',
+      'kianrasti@outlook.com',
+      'kian.rasti10@gmail.com',
+      'kitech.master@gmail.com',
+      'kian.rasti@std.yeditepe.edu.tr',
+    ];
 
-      await _fetchBroadcasts();
+    if (userEmail == null || !allowedAdmins.contains(userEmail.toLowerCase())) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Access Denied: Account (${userEmail ?? "Guest"}) is not an authorized admin.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _toggleBroadcastStatus(SystemBroadcast broadcast) async {
+    if (!_checkAdminAuth()) return;
+
+    final targetStatus = !broadcast.isActive;
+
+    // Optimistically toggle locally for immediate UI response
+    setState(() {
+      final index = _sentBroadcasts.indexWhere((b) => b.id == broadcast.id);
+      if (index != -1) {
+        _sentBroadcasts[index] = SystemBroadcast(
+          id: broadcast.id,
+          title: broadcast.title,
+          body: broadcast.body,
+          type: broadcast.type,
+          targetAudience: broadcast.targetAudience,
+          displayFormat: broadcast.displayFormat,
+          actionLabel: broadcast.actionLabel,
+          actionUrl: broadcast.actionUrl,
+          isActive: targetStatus,
+          viewsCount: broadcast.viewsCount,
+          clicksCount: broadcast.clicksCount,
+          dismissCount: broadcast.dismissCount,
+          createdAt: broadcast.createdAt,
+          expiresAt: broadcast.expiresAt,
+        );
+      }
+    });
+
+    try {
+      final response = await _supabase
+          .from('system_broadcasts')
+          .update({'is_active': targetStatus})
+          .eq('id', broadcast.id)
+          .select();
+
+      if ((response as List).isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('⚠️ Update failed: Supabase RLS policy blocked the update (0 rows affected). Enable UPDATE policy in Supabase.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 5),
+            ),
+          );
+        }
+        await _fetchBroadcasts(); // Revert local optimistic update
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error updating broadcast: $e')),
         );
       }
+      await _fetchBroadcasts(); // Revert to remote state on error
     }
   }
 
   Future<void> _deleteBroadcast(String id) async {
+    if (!_checkAdminAuth()) return;
+
     try {
-      await _supabase.from('system_broadcasts').delete().eq('id', id);
-      await _fetchBroadcasts();
+      final response = await _supabase
+          .from('system_broadcasts')
+          .delete()
+          .eq('id', id)
+          .select();
+
+      if ((response as List).isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('⚠️ Delete failed: Supabase RLS policy blocked deletion. Enable DELETE policy in Supabase.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 5),
+            ),
+          );
+        }
+      } else {
+        await _fetchBroadcasts();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

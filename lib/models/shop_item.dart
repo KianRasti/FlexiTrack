@@ -9,6 +9,11 @@ class ShopItem {
   final bool isProExclusive;
   final DateTime createdAt;
 
+  // Custom SVG Asset Properties
+  final bool isCustom;
+  final String? customSvgUrl;
+  final int layerPriority;
+
   const ShopItem({
     required this.id,
     required this.assetCategory,
@@ -17,6 +22,9 @@ class ShopItem {
     required this.priceCoins,
     required this.isProExclusive,
     required this.createdAt,
+    this.isCustom = false,
+    this.customSvgUrl,
+    this.layerPriority = 2,
   });
 
   factory ShopItem.fromJson(Map<String, dynamic> json) {
@@ -28,6 +36,9 @@ class ShopItem {
       priceCoins: (json['price_coins'] as int?) ?? 0,
       isProExclusive: (json['is_pro_exclusive'] as bool?) ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
+      isCustom: (json['is_custom'] as bool?) ?? false,
+      customSvgUrl: json['custom_svg_url'] as String?,
+      layerPriority: (json['layer_priority'] as int?) ?? 2,
     );
   }
 
@@ -39,6 +50,9 @@ class ShopItem {
         'price_coins': priceCoins,
         'is_pro_exclusive': isProExclusive,
         'created_at': createdAt.toIso8601String(),
+        'is_custom': isCustom,
+        'custom_svg_url': customSvgUrl,
+        'layer_priority': layerPriority,
       };
 
   bool get isFree => priceCoins == 0 && !isProExclusive;

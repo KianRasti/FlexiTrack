@@ -1,21 +1,23 @@
 # 🚀 FlexiTrack — AI-Powered Personal Data Tracker
 
-**FlexiTrack** (`v1.0.0+21`) is an all-in-one Flutter application that allows users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI correlation insights, a gamified Trophy Road reward system, RevenueCat Pro subscriptions, Google Mobile Ads integration, and custom themes (including an animated Blossom Pink cherry blossom mode).
+**FlexiTrack** (`v1.0.0+31`) is an all-in-one Flutter application that empowers users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI multi-variable correlation insights, a gamified Trophy Road and Quests reward system, a 9-layer custom avatar cosmetic engine, RevenueCat Pro subscriptions, Google Mobile Ads integration, and curated themes (including an animated Blossom Pink cherry blossom mode).
 
 ---
 
 ## ✨ Key Features
 
-* 📊 **Custom Tracker Builder:** Create dynamic trackers with custom fields: Number Sliders, Checkboxes, Text, Durations, Ratings, and Dropdowns/Choice Chips.
-* 🤖 **AI Correlation Engine:** Select multiple metrics across trackers to generate AI-driven Markdown insight reports powered by Gemini / OpenAI via Supabase Edge Functions.
-* 🏆 **Gamification & Trophy Road:** Earn Coins and Trophies by logging entries and completing target goals. Progress through the visual Galaxy Quest Trophy Road and unlock avatar cosmetics in the Avatar Shop.
-* 🔄 **Hybrid Database & Cloud Sync:** Seamless offline-first operation using SQLite (`sqflite`). Automatic background bi-directional synchronization with Supabase when logged in.
+* 📊 **Custom Tracker Builder:** Create dynamic trackers with custom fields: Number Sliders, Checkboxes, Text, Durations, Ratings, and Dropdowns/Choice Chips with custom units and validation rules.
+* 🤖 **AI Multi-Variable Correlation Engine:** Select multiple metrics across trackers to generate AI-driven Markdown insight reports powered by Gemini / OpenAI via Supabase Edge Functions.
+* 🏆 **Gamification, Quests & Trophy Road:** Earn Coins and Trophies by logging entries and completing target goals (`TrackerGoal`). Progress along the visual Galaxy / Blossom Quest Trophy Road (`GalaxyQuestView`) with real-time in-app quest progress notifications and confetti celebrations.
+* 🎨 **Custom Avatar 9-Layer Shop:** Dress up and customize your avatar with DiceBear Avataaars base and custom 280×280 SVG shop items layered in priority order (`CustomAvatarRenderer`). Purchase accessories using earned coins or Pro perks.
+* 🔄 **Hybrid Database & Cloud Sync:** Seamless offline-first operation using SQLite (`sqflite`). Automatic background bi-directional synchronization with Supabase upon sign-in or Pro upgrade.
 * 💰 **Monetization Architecture:** 
   * Free Tier: Up to 7 active trackers, ad-supported bonus tracker slot unlocks via Google Mobile Ads Rewarded Video.
-  * Pro Tier: Native RevenueCat paywall for unlimited trackers, unlimited AI reports, and ad-free experience.
-* 🎨 **Rich Theme Engine:** Supports System Default, Light, Dark, and **Blossom Pink 🌸** (featuring dynamic background cherry blossoms and falling petal animations).
+  * Pro Tier: Native RevenueCat paywall (`PurchasesUiFlutter`) for unlimited trackers, unlimited AI reports, and ad-free experience.
+* 🌸 **Rich Theme Engine:** Supports System Default, Light, Dark, and **Blossom Pink 🌸** (featuring dynamic background cherry blossoms and falling petal animations via `SakuraBackground`).
 * 🔔 **Local & Remote Notifications:** Custom reminder scheduler using `flutter_local_notifications` plus real-time Supabase remote broadcast system alerts (`RemoteBroadcastService`).
-* 🔐 **Supabase Authentication:** Email/Password authentication with pre-flight duplicate username check, Google OAuth sign-in (release SHA-1 registered), and deep-linked password recovery (`flexitrack://reset-password`).
+* 🔐 **Supabase Authentication & Google Sign-In:** Email/Password authentication with pre-flight duplicate username check, native Google OAuth sign-in (`google_sign_in: ^7.2.0`), deep-linked password recovery (`flexitrack://reset-password`), and clean anonymous re-auth upon sign-out (`AuthService`).
+* 💬 **In-App Feedback Engine:** Directly submit user feedback (`FeedbackService` & `FeedbackModal`) stored in Supabase with app version and device metadata.
 
 ---
 
@@ -25,11 +27,14 @@
 | :--- | :--- |
 | **Framework** | Flutter (Dart SDK `^3.11.0`) |
 | **State Management** | Provider (`provider: ^6.1.5+1`) |
-| **Local Database** | SQLite (`sqflite: ^2.4.2`) |
+| **Local Database** | SQLite (`sqflite: ^2.4.2`), `flutter_secure_storage: ^10.0.0` |
 | **Cloud Database & Auth** | Supabase Flutter (`supabase_flutter: ^2.4.0`) |
-| **Monetization & Billing** | RevenueCat (`purchases_flutter: ^10.2.3`), AdMob (`google_mobile_ads: ^7.0.0`) |
+| **Google Sign-In** | Native Google Sign-In (`google_sign_in: ^7.2.0`) |
+| **Monetization & Billing** | RevenueCat (`purchases_flutter: ^10.2.3`, `purchases_ui_flutter: ^10.2.3`), AdMob (`google_mobile_ads: ^7.0.0`) |
 | **Data Visualization** | `fl_chart: ^1.1.1` |
-| **Avatar Rendering** | DiceBear API (`dice_bear: ^1.0.2`) |
+| **Avatar Rendering** | DiceBear API (`dice_bear: ^1.0.2`), `flutter_svg: ^2.2.3` |
+| **Gamification & VFX** | `confetti: ^0.8.0` |
+| **Showcase Tours** | `showcaseview: ^5.0.1` |
 | **Deep Links** | `app_links: ^6.4.0` |
 | **Local Notifications** | `flutter_local_notifications: ^21.0.0` |
 | **Background Tasks** | `workmanager: ^0.9.0` |
@@ -40,22 +45,23 @@
 
 ```text
 FlexiTrack/
-├── assets/                  # Icons, app branding, splash screen assets
+├── assets/                  # Icons, custom shop SVGs, splash screen assets
 ├── env/                     # Environment configuration (Envied)
 ├── lib/
 │   ├── main.dart            # Main entrypoint, initialization, and root layout
 │   ├── models/              # Data models (Tracker, Entry, UserProfile, ShopItem, Goal, etc.)
 │   ├── providers/           # Global state management (AppState)
-│   ├── screens/             # 13 application screens (Home, Profile, Analysis, Settings, etc.)
-│   ├── services/            # Decoupled core services (Database, Sync, AI, Purchases, Ad, Shop, etc.)
+│   ├── screens/             # 16 application screens (Home, Profile, Analysis, Settings, etc.)
+│   ├── services/            # 16 decoupled core services (Auth, Database, Sync, AI, Purchases, Ad, Shop, etc.)
 │   ├── utils/               # Themes, styling, constants, error mappers, avatar assets
-│   └── widgets/             # Reusable UI components, cards, modals, custom painted backgrounds
+│   └── widgets/             # 15 reusable UI components, modals, custom painted backgrounds
 ├── android/                 # Android native project & release keystore
 ├── ios/                     # iOS native project & Xcode configurations
 ├── codemagic.yaml           # CI/CD automated build pipeline
 ├── pubspec.yaml             # Flutter package manifest & dependencies
 ├── app-flow.md              # Technical architecture & complete workflow document
 ├── handoff.md               # Complete developer handoff documentation
+├── custom_avatar_item_spec.md # Graphic artist avatar SVG specification & layering guide
 └── signup_diagnosis.md      # Supabase & Google OAuth setup & diagnostic guide
 ```
 
@@ -66,7 +72,7 @@ FlexiTrack/
 ### Prerequisites
 * Flutter SDK `3.11.0` or higher
 * Android SDK (API 21+) / Xcode 14+ for iOS
-* Supabase project with `trackers`, `entries`, `categories`, `profiles`, `shop_items`, `user_purchases`, and `system_broadcasts` tables configured.
+* Supabase project with `trackers`, `entries`, `categories`, `profiles`, `shop_items`, `user_purchases`, `app_feedback`, and `system_broadcasts` tables configured.
 
 ### Environment Setup
 Create a `.env` file in the root `FlexiTrack/` directory:
@@ -103,4 +109,4 @@ flutter build appbundle --release
 
 ## 📄 License & Rights
 
-Copyright © 2026 FlexiTrack. All rights reserved.
+Copyright © 2026 FlexiTrack (KITECH). All rights reserved.

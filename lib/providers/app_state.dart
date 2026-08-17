@@ -348,6 +348,21 @@ class AppState extends ChangeNotifier {
     return math.max(1, activeLoggedDays);
   }
 
+  /// Returns the total number of unique calendar days on which the user has logged input.
+  int get totalActiveLoggedDays {
+    final Set<String> uniqueDays = {};
+    for (final entry in recentEntries) {
+      final dt = entry.createdAt;
+      final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      uniqueDays.add(key);
+    }
+    int maxTrackerLogs = 0;
+    for (final t in trackers) {
+      maxTrackerLogs = math.max(maxTrackerLogs, t.totalLogs);
+    }
+    return math.max(uniqueDays.length, maxTrackerLogs);
+  }
+
   String getDisplayName() {
     // Display name is the user-chosen in-app identity — always checked first
     if (_profile?.displayName != null && _profile!.displayName!.isNotEmpty) {
@@ -802,6 +817,40 @@ class AppState extends ChangeNotifier {
 
     notifyListeners();
     return true;
+  }
+
+  /// Returns the list of custom ShopItems equipped in the profile avatarState.
+  List<ShopItem> getEquippedCustomItems() {
+    final List<ShopItem> equippedCustoms = [];
+    final state = profile?.avatarState;
+    if (state != null) {
+      for (final value in state.values) {
+        final strVal = value.toString();
+        bool found = false;
+        for (final shopItem in shopItems) {
+          if (shopItem.assetVariantId == strVal && shopItem.isCustom) {
+            equippedCustoms.add(shopItem);
+            found = true;
+            break;
+          }
+        }
+        if (!found && strVal == 'cyberpunk_glasses_01') {
+          equippedCustoms.add(ShopItem(
+            id: 'cyberpunk_glasses_01',
+            assetCategory: 'accessories',
+            assetVariantId: 'cyberpunk_glasses_01',
+            name: 'Cyberpunk Glasses',
+            priceCoins: 250,
+            isProExclusive: false,
+            createdAt: DateTime.now(),
+            isCustom: true,
+            customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_visor_02.svg',
+            layerPriority: 6,
+          ));
+        }
+      }
+    }
+    return equippedCustoms;
   }
 
   /// Fetches the server shop catalog and the user's existing purchases.
