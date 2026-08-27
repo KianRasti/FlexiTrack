@@ -1,6 +1,6 @@
 # FlexiTrack — Authentication & Signup Diagnostic Report
 
-This report documents the diagnostic findings, resolution steps, and architecture for authentication, sign-up, Google OAuth, and secure sign-out in **FlexiTrack** (`v1.0.0+31`).
+This report documents the diagnostic findings, resolution steps, and architecture for authentication, sign-up, Google OAuth, secure sign-out, and account deletion in **FlexiTrack** (`v1.0.0+31`).
 
 ---
 
@@ -76,7 +76,7 @@ if (existing != null) {
 
 ---
 
-## 🔐 Deep-Link Password Recovery & Secure Sign-Out
+## 🔐 Password Recovery, Sign-Out & Account Deletion
 
 ### Password Reset Deep Link:
 * Scheme: `flexitrack://reset-password`
@@ -89,3 +89,8 @@ if (existing != null) {
 4. Cancels all scheduled OS alarms via `NotificationService().cancelAllNotifications()`.
 5. Resets in-memory `AppState`.
 6. Signs in anonymously to ensure seamless guest tracker functionality.
+
+### Permanent Account & Data Deletion (`AuthService.deleteAccountAndData`):
+1. Queries user's trackers and deletes cascade dependencies in Supabase (`entries`, `tracker_goals`, `tracker_achievements`, `trackers`, `user_purchases`, `profiles`).
+2. Signs out and wipes all local device preferences, alarms, and SQLite tables.
+3. Re-initializes clean anonymous session.

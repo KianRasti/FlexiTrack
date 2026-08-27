@@ -149,6 +149,8 @@ class CustomAvatarRenderer extends StatelessWidget {
         eyebrows: [eyebrowsVal],
         mouth: [mouthVal],
         facialHair: facialHairVal == 'blank' ? [] : [facialHairVal],
+        accessoriesProbability: accessoriesVal == 'blank' ? 0 : 100,
+        facialHairProbability: facialHairVal == 'blank' ? 0 : 100,
       ),
     );
 

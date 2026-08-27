@@ -55,12 +55,12 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
 ### 👤 B. Profile Screen (`lib/screens/profile_screen.dart`)
 * **Description:** Gamified user hub tracking levels, coins, trophies, streak records, and avatar customization.
 * **Components:**
-  * **Avatar Rendering (`CustomAvatarRenderer`):** 9-Layer depth system layering DiceBear Avataaars base with custom 280×280 SVG shop items.
+  * **Avatar Studio (`CustomAvatarRenderer`):** 9-Layer depth system layering DiceBear Avataaars base with custom 280×280 SVG shop items. Allows live preview, color selections, and custom photo picking with immediate local and cloud persistence.
   * **Stat Bar:** Displays current Coin balance, Trophy count, and total logging streak.
   * **Galaxy / Blossom Quest View (`GalaxyQuestView`):** Edge-to-edge visual progression map displaying unlocked level rewards, milestone achievements, and coin bonuses.
 * **Flows:**
-  * **Avatar Cosmetic Shop:** Tapping "Customize Avatar" opens the server-driven shop sheet (`ShopService`), allowing users to preview and unlock new avatar styles using earned coins.
-  * **Auth Switcher:** Tapping the Auth button opens `LoginScreen` for guest accounts to sign up/in, or prompts for secure logout via `AuthService` (clearing local database and preferences).
+  * **Avatar Customization:** Tapping "Customize Avatar" opens the Avatar Studio, allowing users to equip hairstyles, tops, accessories, and colors.
+  * **Auth Switcher:** Tapping the Auth button opens `LoginScreen` for guest accounts to sign up/in, or prompts for secure logout via `AuthService`.
 
 ### 📊 C. Analysis Screen (`lib/screens/analysis_screen.dart`)
 * **Description:** AI-powered insights engine analyzing habit correlations, numeric trends, and metric logs.
@@ -73,12 +73,13 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
   * **Generate Insights:** Sends formatted entry histories to `AIService`. Free tier users get 5 reports per month (supported by Rewarded Ads), while Pro subscribers enjoy unlimited instant report generation.
 
 ### ⚙️ D. Settings Screen (`lib/screens/settings_screen.dart`)
-* **Description:** Preferences, notifications, cloud sync, feedback, theme customization, and account subscription management.
+* **Description:** Preferences, notifications, cloud sync, feedback, theme customization, account deletion, and account subscription management.
 * **Flows:**
   * **Active Theme Switcher:** Select between System Default, Light, Dark, and Blossom Pink 🌸.
   * **Notification Scheduler:** View active pings via `ActiveNotificationsModal` or jump to `NotificationBuilderScreen`.
   * **Cloud Sync & Backup:** Manually trigger `SyncEngine` backup to Supabase.
   * **In-App Feedback:** Opens `FeedbackModal` to submit comments, bug reports, and suggestions directly to Supabase (`FeedbackService`).
+  * **Account & Privacy:** Permanent account deletion (`AuthService.deleteAccountAndData`) wiping both cloud profile/trackers and local SQLite database.
   * **Pro Subscription (`SubscriptionPage`):** Opens native RevenueCat paywall under the `"pro"` entitlement.
   * **Admin Broadcast Portal:** Visible to admin users, launching `AdminBroadcastScreen`.
 
@@ -92,7 +93,7 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
 4. **`LogHistoryScreen` (`lib/screens/log_history_screen.dart`):** Comprehensive log history manager with search, date range filtering, and entry edit/delete actions.
 5. **`NotificationBuilderScreen` (`lib/screens/notification_builder_screen.dart`):** Advanced reminder scheduler for setting up recurring or one-shot notification pings tied to specific trackers.
 6. **`TrophyAnalyticsScreen` (`lib/screens/trophy_analytics_screen.dart`):** Achievement analytics dashboard breaking down earned trophies, completed goals, and milestone statistics.
-7. **`OnboardingScreen` (`lib/screens/onboarding_screen.dart`):** Guided tutorial tour introducing new users to the app layout, tracker creation, and AI analysis.
+7. **`OnboardingScreen` (`lib/screens/onboarding_screen.dart`):** Guided tutorial tour introducing new users to the app layout, tracker creation, AI analysis, and the Avatar Studio.
 8. **`LoginScreen` (`lib/screens/login_screen.dart`):** Supabase authentication portal supporting Email/Password sign-up (with duplicate username pre-validation) and Google Sign-In (OAuth SHA-1 release key support).
 9. **`UpdatePasswordScreen` (`lib/screens/update_password_screen.dart`):** Deep-linked password recovery screen triggered by `flexitrack://reset-password`.
 10. **`AdminBroadcastScreen` (`lib/screens/admin_broadcast_screen.dart`):** Superadmin portal for creating and broadcasting system alerts, news popups, banner messages, and target audience notifications with real-time view/click CTR metrics.
@@ -105,7 +106,7 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
 
 | Service Name | Primary File | Key Responsibility |
 | :--- | :--- | :--- |
-| **`AuthService`** | `lib/services/auth_service.dart` | Handles secure sign-out (wiping SQLite, preferences, alarms), anonymous re-authentication, and native Google OAuth authentication. |
+| **`AuthService`** | `lib/services/auth_service.dart` | Handles sign-out, permanent account & data deletion (wiping SQLite, preferences, alarms, cloud data), anonymous re-authentication, and native Google OAuth authentication. |
 | **`BaseDatabaseService`** | `lib/services/base_database_service.dart` | Abstract contract defining database operations for local and cloud data sources. |
 | **`DatabaseService`** | `lib/services/database_service.dart` | Unified database proxy switching dynamically between local SQLite (`LocalDatabaseService`) and cloud Supabase (`SupabaseDatabaseService`). |
 | **`LocalDatabaseService`** | `lib/services/local_database_service.dart` | SQLite database manager (`sqflite`) handling tables, foreign keys, migrations, and local CRUD. |

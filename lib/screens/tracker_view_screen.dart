@@ -2081,7 +2081,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Set a personal target and timeline to generate your dynamic path to achievement. Earn bonus coins and exclusive prestige trophies as you progress.',
+              'Set a personal target and timeline to generate your dynamic path to achievement. Earn exclusive prestige trophies as you progress.',
               style: TextStyle(
                 fontSize: 13,
                 color: isDark ? Colors.grey[400] : Colors.grey[700],

@@ -755,7 +755,22 @@ class AppState extends ChangeNotifier {
     customizeNotifClicked = prefs.getInt('customizeNotifClicked') ?? 0;
     exportJsonClicked = prefs.getInt('exportJsonClicked') ?? 0;
 
-    unlockedAvatarAssets = prefs.getStringList('unlockedAvatarAssets') ?? [];
+    final savedAvatarStateStr = prefs.getString('avatarState');
+    Map<String, dynamic>? savedAvatarState;
+    if (savedAvatarStateStr != null) {
+      try {
+        savedAvatarState = jsonDecode(savedAvatarStateStr) as Map<String, dynamic>;
+      } catch (_) {}
+    }
+    if (_profile == null) {
+      _profile = UserProfile(
+        id: Supabase.instance.client.auth.currentUser?.id ?? 'local_user',
+        displayName: _userNameFallback,
+        avatarUrl: userAvatar,
+        avatarState: savedAvatarState,
+        lastAnalysisReset: DateTime.now(),
+      );
+    }
 
     notifyListeners();
   }
@@ -840,7 +855,7 @@ class AppState extends ChangeNotifier {
             assetCategory: 'accessories',
             assetVariantId: 'cyberpunk_glasses_01',
             name: 'Cyberpunk Glasses',
-            priceCoins: 250,
+            priceCoins: 0,
             isProExclusive: false,
             createdAt: DateTime.now(),
             isCustom: true,
@@ -979,21 +994,24 @@ class AppState extends ChangeNotifier {
       await prefs.setString('userAvatar', userAvatar);
     }
 
+    if (newAvatarState != null) {
+      await prefs.setString('avatarState', jsonEncode(newAvatarState));
+    }
+
     // Optimistically update in-memory profile for instant UI feedback
     if (_profile != null) {
-      _profile = UserProfile(
-        id: _profile!.id,
-        email: _profile!.email,
+      _profile = _profile!.copyWith(
         displayName: newDisplayName ?? _profile!.displayName,
-        fullName: _profile!.fullName,
-        username: _profile!.username,
         avatarUrl: newUserAvatar ?? _profile!.avatarUrl,
-        streakCount: _profile!.streakCount,
-        lastActiveDate: _profile!.lastActiveDate,
-        isPro: _profile!.isPro,
-        freeAnalysesUsed: _profile!.freeAnalysesUsed,
-        lastAnalysisReset: _profile!.lastAnalysisReset,
         avatarState: newAvatarState ?? _profile!.avatarState,
+      );
+    } else {
+      _profile = UserProfile(
+        id: Supabase.instance.client.auth.currentUser?.id ?? 'local_user',
+        displayName: newDisplayName ?? _userNameFallback,
+        avatarUrl: newUserAvatar ?? userAvatar,
+        avatarState: newAvatarState,
+        lastAnalysisReset: DateTime.now(),
       );
     }
 

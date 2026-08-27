@@ -20,16 +20,16 @@ class AvatarLibrary {
     AvatarAsset(apiValue: 'shaggyMullet', label: 'Mullet'),
     AvatarAsset(apiValue: 'bigHair', label: 'Big Hair'),
     AvatarAsset(apiValue: 'bob', label: 'Bob'),
-    AvatarAsset(apiValue: 'bun', label: 'Bun', coinPrice: 30),
+    AvatarAsset(apiValue: 'bun', label: 'Bun'),
     AvatarAsset(apiValue: 'curly', label: 'Curly'),
     AvatarAsset(apiValue: 'curvy', label: 'Curvy'),
     // Pro Exclusives (unlocked for Pro, locked otherwise)
     AvatarAsset(apiValue: 'dreads', label: 'Dreads', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'dreads01', label: 'Dreads 01', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'dreads02', label: 'Dreads 02', isPremium: true, isProExclusive: true),
-    AvatarAsset(apiValue: 'frida', label: 'Frida', coinPrice: 50),
+    AvatarAsset(apiValue: 'frida', label: 'Frida'),
     AvatarAsset(apiValue: 'frizzle', label: 'Frizzle'),
-    AvatarAsset(apiValue: 'fro', label: 'Fro', coinPrice: 30),
+    AvatarAsset(apiValue: 'fro', label: 'Fro'),
     AvatarAsset(apiValue: 'froBand', label: 'Fro Band'),
     AvatarAsset(apiValue: 'hat', label: 'Hat'),
     AvatarAsset(apiValue: 'hijab', label: 'Hijab'),
@@ -46,22 +46,22 @@ class AvatarLibrary {
     AvatarAsset(apiValue: 'straightAndStrand', label: 'Stranded'),
     AvatarAsset(apiValue: 'theCaesar', label: 'Caesar'),
     AvatarAsset(apiValue: 'theCaesarAndSidePart', label: 'Caesar Side'),
-    AvatarAsset(apiValue: 'turban', label: 'Turban', coinPrice: 30),
-    AvatarAsset(apiValue: 'cyber_beanie_01', label: 'Cyberpunk Neon Beanie', coinPrice: 220),
-    AvatarAsset(apiValue: 'winterHat1', label: 'Beanie 01', coinPrice: 50),
-    AvatarAsset(apiValue: 'winterHat02', label: 'Beanie 02', coinPrice: 50),
-    AvatarAsset(apiValue: 'winterHat03', label: 'Beanie 03', coinPrice: 50),
-    AvatarAsset(apiValue: 'winterHat04', label: 'Beanie 04', coinPrice: 50),
+    AvatarAsset(apiValue: 'turban', label: 'Turban'),
+    AvatarAsset(apiValue: 'cyber_beanie_01', label: 'Cyberpunk Neon Beanie'),
+    AvatarAsset(apiValue: 'winterHat1', label: 'Beanie 01'),
+    AvatarAsset(apiValue: 'winterHat02', label: 'Beanie 02'),
+    AvatarAsset(apiValue: 'winterHat03', label: 'Beanie 03'),
+    AvatarAsset(apiValue: 'winterHat04', label: 'Beanie 04'),
   ];
 
   static const List<AvatarAsset> clothing = [
-    AvatarAsset(apiValue: 'cyber_hoodie_01', label: 'Neon Cyber-Hoodie', coinPrice: 200),
+    AvatarAsset(apiValue: 'cyber_hoodie_01', label: 'Neon Cyber-Hoodie'),
     AvatarAsset(apiValue: 'hoodie', label: 'Hoodie'),
     AvatarAsset(apiValue: 'blazerAndShirt', label: 'Blazer', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'blazerAndSweater', label: 'Blazer Sweater', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'collarAndSweater', label: 'Shirt & Sweater'),
-    AvatarAsset(apiValue: 'graphicShirt', label: 'Graphic T', coinPrice: 40),
-    AvatarAsset(apiValue: 'overall', label: 'Overall', coinPrice: 40),
+    AvatarAsset(apiValue: 'graphicShirt', label: 'Graphic T'),
+    AvatarAsset(apiValue: 'overall', label: 'Overall'),
     AvatarAsset(apiValue: 'shirtCrewNeck', label: 'Crew Neck'),
     AvatarAsset(apiValue: 'shirtScoopNeck', label: 'Scoop Neck'),
     AvatarAsset(apiValue: 'shirtVNeck', label: 'V-Neck'),
@@ -69,13 +69,13 @@ class AvatarLibrary {
 
   static const List<AvatarAsset> accessories = [
     AvatarAsset(apiValue: 'blank', label: 'None'),
-    AvatarAsset(apiValue: 'cyberpunk_glasses_01', label: 'Cyberpunk Glasses', coinPrice: 250),
+    AvatarAsset(apiValue: 'cyberpunk_glasses_01', label: 'Cyberpunk Glasses'),
     AvatarAsset(apiValue: 'kurt', label: 'Kurt'),
     AvatarAsset(apiValue: 'prescription01', label: 'Glasses 01'),
     AvatarAsset(apiValue: 'prescription02', label: 'Glasses 02'),
-    AvatarAsset(apiValue: 'round', label: 'Round', coinPrice: 25),
+    AvatarAsset(apiValue: 'round', label: 'Round'),
     AvatarAsset(apiValue: 'sunglasses', label: 'Sunglasses', isPremium: true, isProExclusive: true),
-    AvatarAsset(apiValue: 'wayfarers', label: 'Wayfarers', coinPrice: 25),
+    AvatarAsset(apiValue: 'wayfarers', label: 'Wayfarers'),
     AvatarAsset(apiValue: 'eyepatch', label: 'Eyepatch', isPremium: true, isProExclusive: true),
   ];
 
@@ -90,8 +90,8 @@ class AvatarLibrary {
     AvatarAsset(apiValue: 'squint', label: 'Squint'),
     AvatarAsset(apiValue: 'surprised', label: 'Surprised'),
     AvatarAsset(apiValue: 'wink', label: 'Wink'),
-    AvatarAsset(apiValue: 'winkWacky', label: 'Wacky', coinPrice: 35),
-    AvatarAsset(apiValue: 'xDizzy', label: 'Dizzy', coinPrice: 35),
+    AvatarAsset(apiValue: 'winkWacky', label: 'Wacky'),
+    AvatarAsset(apiValue: 'xDizzy', label: 'Dizzy'),
   ];
 
   static const List<AvatarAsset> eyebrows = [
@@ -129,8 +129,8 @@ class AvatarLibrary {
     AvatarAsset(apiValue: 'beardLight', label: 'Light Beard'),
     AvatarAsset(apiValue: 'beardMajestic', label: 'Majestic', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'beardMedium', label: 'Medium Beard'),
-    AvatarAsset(apiValue: 'moustacheFancy', label: 'Fancy', coinPrice: 40),
-    AvatarAsset(apiValue: 'moustacheMagnum', label: 'Magnum', coinPrice: 40),
+    AvatarAsset(apiValue: 'moustacheFancy', label: 'Fancy'),
+    AvatarAsset(apiValue: 'moustacheMagnum', label: 'Magnum'),
   ];
 
   // Hex Colors (DiceBear specifically needs these strings)

@@ -13,11 +13,12 @@ FlexiTrack provides users with complete flexibility in designing custom data tra
 * **Hybrid Offline-First Sync:** Frictionless guest access backed by local SQLite (`sqflite`), with bi-directional cloud synchronization, user profile migration, and conflict-resolved tombstone propagation via Supabase upon sign-in.
 * **AI-Powered Correlation Engine:** Multi-variable AI insights that detect non-obvious correlations between logged habits, metrics, and mood scores powered by Supabase Edge Functions (Gemini / OpenAI).
 * **Interactive Guided Showcase Overlay:** Hand-drawn chalk arrows and spotlight cutout apertures (`SpotlightChalkOverlay`) pointing directly to real interactive controls across feature onboarding tours.
-* **Custom Avatar Shop & 9-Layer Depth Engine:** Layered vector avatar customizer powered by DiceBear Avataaars base with zero or more custom 280×280 SVG shop items (`CustomAvatarRenderer`), featuring coin purchases, previewing, and persistent cloud sync.
+* **Avatar Studio & 9-Layer Custom Depth Engine:** Dynamic vector avatar customizer powered by DiceBear Avataaars base combined with zero or more custom 280×280 SVG shop items (`CustomAvatarRenderer`), with offline caching in `SharedPreferences` (`avatarState`) and cloud profile persistence.
 * **Gamified Trophy Road & Quests:** Users earn Coins and Trophies by logging entries and completing target goals (`TrackerGoal`), unlocking avatar cosmetics and progressing along the animated Galaxy / Blossom Quest timeline (`GalaxyQuestView`).
 * **Daily Quest Progress In-App Alerts:** Real-time feedback banners on entry save informing users of their active Quest advancement (`🚀 Quest Progress Advanced!` / `🦋 Blossom Quest Advanced!`).
 * **Integrated Hybrid Monetization:** RevenueCat Pro Subscriptions (`purchases_flutter` / `purchases_ui_flutter` for unlimited trackers, unlimited AI reports, ad-free experience) combined with Google Mobile Ads (Rewarded Video slots for free users to unlock bonus trackers).
 * **Curated Visual Aesthetics:** Support for 4 theme modes, including **Blossom Pink 🌸** featuring dynamic custom-painted background cherry blossoms and falling petals (`SakuraBackground`).
+* **Complete Account & Privacy Lifecycle:** Comprehensive GDPR/CCPA-compliant account & data deletion engine (`AuthService.deleteAccountAndData`) cascading deletion through cloud tables and wiping local SQLite/preferences.
 * **In-App User Feedback Engine:** Direct user feedback submission system (`FeedbackService` & `FeedbackModal`) transmitting structured reports to Supabase with app version and device metadata.
 
 ---
@@ -67,23 +68,23 @@ FlexiTrack/
 │   │   └── app_state.dart               # AppState ChangeNotifier (central business logic & UI reactive state)
 │   ├── screens/
 │   │   ├── home_screen.dart             # Dashboard, summary card, tracker list, search, category filters
-│   │   ├── profile_screen.dart          # Stats, avatar customizer, Trophy Road, auth switcher
+│   │   ├── profile_screen.dart          # Stats, Avatar Studio customizer, Trophy Road, auth switcher
 │   │   ├── analysis_screen.dart         # AI Insights Engine, plottable variable picker, markdown reports
-│   │   ├── settings_screen.dart         # Themes, notification management, cloud sync, feedback, pro paywall
+│   │   ├── settings_screen.dart         # Themes, notifications, sync, feedback, account deletion, pro paywall
 │   │   ├── create_tracker_screen.dart   # Tracker builder with field types, units, icons, templates
 │   │   ├── tracker_view_screen.dart     # Tracker metrics chart, entry logger, history, goals, confetti
 │   │   ├── schema_editor_screen.dart    # Schema modification & column field migrations
 │   │   ├── log_history_screen.dart      # Full log entry history manager with date filters
 │   │   ├── notification_builder_screen.dart # Reminder ping scheduler
 │   │   ├── trophy_analytics_screen.dart # Achievement deep dive & streak stats
-│   │   ├── onboarding_screen.dart       # Guided showcase tour
+│   │   ├── onboarding_screen.dart       # Guided showcase tour & feature introduction
 │   │   ├── login_screen.dart            # Supabase email/password & Google OAuth sign-in
 │   │   ├── update_password_screen.dart  # Deep-linked password recovery screen
 │   │   ├── admin_broadcast_screen.dart  # Superadmin remote notification & announcement editor
-│   │   ├── privacy_policy_screen.dart   # Legal terms & privacy policy acceptance screen
+│   │   ├── privacy_policy_screen.dart   # Legal terms & privacy policy viewer/agreement
 │   │   └── subscription_page.dart       # Pro subscription fallback & feature comparison screen
 │   ├── services/
-│   │   ├── auth_service.dart            # Secure sign-out, anonymous re-auth & Google OAuth pipeline
+│   │   ├── auth_service.dart            # Sign-out, account & data deletion, anonymous re-auth & Google OAuth
 │   │   ├── base_database_service.dart   # Abstract database interface contract
 │   │   ├── database_service.dart        # Proxy router switching between Local & Supabase DB
 │   │   ├── local_database_service.dart  # SQLite implementation with schema migration
@@ -137,7 +138,7 @@ FlexiTrack utilizes a centralized `AppState` provider (`lib/providers/app_state.
 ### Key State Properties & Reactive Hubs:
 * **Trackers & Entries:** `List<Tracker> trackers`, `List<Category> categories`, `List<Entry> recentEntries`.
 * **Profile & Gamification:** `UserProfile? _profile`, `int userCoins`, `int userTrophies`, `int dailyStreak`, `List<TrackerAchievement> activeQuestsAchievements`.
-* **Cosmetic Shop & Custom Avatar:** `List<ShopItem> shopItems`, `Set<String> serverUnlockedVariants`, `List<ShopItem> equippedCustomItems`, `bool isShopLoading`.
+* **Cosmetic Shop & Avatar Studio:** `List<ShopItem> shopItems`, `Set<String> serverUnlockedVariants`, `List<ShopItem> equippedCustomItems`, `bool isShopLoading`, `avatarState` local and cloud persistence.
 * **Monetization & Entitlements:** `bool isPro`, `int adsWatchedByFeature`, `int bonusTrackers`.
 * **Theme:** `String activeTheme` (`'system'`, `'light'`, `'dark'`, `'blossom'`).
 * **Authentication & Recovery:** `bool passwordRecoveryPending` (fires when password recovery deep link is handled).
@@ -167,9 +168,9 @@ graph LR
 
 ---
 
-## 6. Custom Avatar Shop & 9-Layer Depth Stacking
+## 6. Avatar Studio & 9-Layer Custom Depth Engine
 
-FlexiTrack features an advanced vector avatar rendering system (`CustomAvatarRenderer`) supporting both procedural DiceBear Avataaars and custom-designed 280×280 SVG shop items:
+FlexiTrack features a vector avatar rendering engine (`CustomAvatarRenderer`) supporting both procedural DiceBear Avataaars and custom-designed 280×280 SVG shop items:
 
 ```
 [Layer 8] Front Foreground Accessories (Pets, Masks, Front Handhelds)
@@ -184,7 +185,7 @@ FlexiTrack features an advanced vector avatar rendering system (`CustomAvatarRen
 ```
 
 * **Layer Isolation:** Custom equipped items suppress corresponding base layers in the DiceBear URL query, preventing visual overlap.
-* **Dual Source Support:** Items can be loaded from local bundles (`assets/shop/...`) or remote Supabase Storage CDN URLs.
+* **Instant Offline Persistence:** Avatar configuration is cached immediately to `SharedPreferences` (`avatarState`) and asynchronously synchronized with Supabase `profiles.avatar_state`.
 
 ---
 
@@ -204,7 +205,7 @@ FlexiTrack implements a hybrid monetization model:
 
 ---
 
-## 8. Authentication, Security & Sign-Out Lifecycle
+## 8. Authentication, Security, Sign-Out & Account Deletion
 
 Managed via `AuthService` (`lib/services/auth_service.dart`):
 
@@ -218,6 +219,9 @@ Managed via `AuthService` (`lib/services/auth_service.dart`):
    - Cancels all OS-scheduled notification alarms.
    - Resets in-memory `AppState`.
    - Re-authenticates anonymously to maintain valid session tokens for guest operations.
+5. **Account & Data Deletion (`deleteAccountAndData`):**
+   - Cascades cloud deletion of user trackers, entry logs, goals, achievements, user purchases, and profile row in Supabase.
+   - Executes local data wipe and resets session anonymously.
 
 ---
 

@@ -159,7 +159,7 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
                 icon: Icons.info_outline_rounded,
                 color: Colors.blueGrey,
                 title: 'Casual Goals (No Trophies)',
-                body: 'Goals shorter than 7 days or requiring fewer than 10 entries are Casual Goals. They still give you coins but no prestige trophies.',
+                body: 'Goals shorter than 7 days or requiring fewer than 10 entries are Casual Goals without milestone trophies.',
               ),
             ],
           ),

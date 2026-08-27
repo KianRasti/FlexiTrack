@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/database_service.dart';
 import '../utils/theme.dart';
 
 class PrivacyPolicyScreen extends StatelessWidget {
@@ -37,43 +36,32 @@ class PrivacyPolicyScreen extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24.0),
                 child: const Text(
-                  '''TERMS OF SERVICE: FLEXITRACK
-Last Updated: March 27, 2026
+                  '''TERMS OF SERVICE & PRIVACY POLICY: FLEXITRACK
+Last Updated: June 2026
 
 Welcome to FlexiTrack. By installing and using this application, you agree to be bound by the following terms. If you do not agree, please uninstall the application immediately.
 
 1. DESCRIPTION OF SERVICE
-FlexiTrack is an AI-powered data tracking and analysis tool designed to help users organize and monitor various aspects of their lives. The service includes local data storage, AI-generated tracker schemas, and data insights provided via third-party AI models.
+FlexiTrack is an AI-powered data tracking and personal analytics tool designed to help users organize and monitor habits, metrics, and goals. The service includes local SQLite data storage, cloud synchronization, AI-generated tracker schemas, and correlation insights.
 
-2. THE "AI" DISCLAIMER (CRITICAL)
-Not Professional Advice: FlexiTrack provides automated insights based on the data you input. These insights are for informational and entertainment purposes only.
+2. DATA PRIVACY, ENCRYPTION & SECURITY
+• Encryption in Transit: All network communications between FlexiTrack and cloud services (Supabase, RevenueCat, AI APIs) are strictly encrypted in transit using industry-standard HTTPS / TLS 1.3 encryption.
+• Local Storage: Local database records and tokens are stored within protected, isolated application sandbox directories on your device.
+• No Data Selling: FlexiTrack does not sell, rent, or trade your personal tracking entries, notes, or habits to any third-party advertisers or data brokers.
+• Account & Data Deletion: You maintain full sovereignty over your data. You may permanently delete your user account, cloud profile, and all associated tracking data at any time directly within the application under Settings > "Delete Account & Wipe Data".
 
-Medical/Financial Warning: FlexiTrack is NOT a medical, financial, or legal advisor. Never disregard professional advice or delay seeking it because of something you have read in an AI-generated analysis within this app.
-
-Accuracy: AI models can "hallucinate" or provide incorrect data. FlexiTrack does not guarantee the accuracy, completeness, or usefulness of any AI-generated insights.
-
-3. USER ACCOUNTS & DATA
-Local-First: You acknowledge that your data is stored locally on your device. FlexiTrack is not responsible for data loss due to device damage, theft, or app uninstallation.
-
-Anonymous Analytics: You agree that the app may collect anonymous, non-identifiable usage data (such as feature engagement counts and app health signals) to improve the service.
-
-Waitlist: Joining the "Founding Members" waitlist does not guarantee immediate access to premium features.
+3. THE "AI" DISCLAIMER (CRITICAL)
+• Not Professional Advice: FlexiTrack provides automated insights and correlation summaries for informational and self-reflection purposes only.
+• Medical/Financial Warning: FlexiTrack is NOT a medical, financial, or legal advisor. Never disregard professional advice or delay seeking it because of something read in an AI-generated analysis.
+• Accuracy: AI models can produce unintended inaccuracies. FlexiTrack makes no warranty regarding the complete accuracy of AI-generated insights.
 
 4. SUBSCRIPTIONS & MONETIZATION
-Tiered Access: Free-tier users can create up to 7 active trackers. Access to unlimited trackers, advanced AI analysis, cloud sync, and premium features requires an active FlexiTrack Pro subscription.
+• Free Tier: Free users can create up to 7 active trackers with local-first tracking and rewards.
+• Pro Tier: Access to unlimited trackers, advanced AI correlation reports, cloud backup, and ad-free experience requires an active FlexiTrack Pro subscription.
+• In-App Billing: All subscriptions and in-app transactions are handled natively through the Google Play Store or Apple App Store.
 
-Ads: Free-tier users may be offered the option to view "Rewarded Ads." These ads are provided by third-party networks, and FlexiTrack is not responsible for their content.
-
-Refunds: All financial transactions are handled via the Apple App Store or Google Play Store. Refund requests must be directed to the respective store's support system.
-
-5. INTELLECTUAL PROPERTY
-The FlexiTrack name, logo (Modular F/T), and app source code are the exclusive property of KITECH. You may not reverse-engineer, decompile, or attempt to extract the source code of the app.
-
-6. LIMITATION OF LIABILITY
-To the maximum extent permitted by law, KITECH and its developers shall not be liable for any indirect, incidental, or consequential damages resulting from your use of the app, including but not limited to data loss, financial loss, or incorrect AI-driven conclusions.
-
-7. GOVERNING LAW
-These terms are governed by the laws of your jurisdiction. Any disputes will be settled in the appropriate courts of said jurisdiction.''',
+5. INTELLECTUAL PROPERTY & LIABILITY
+The FlexiTrack trademark, logo, and application assets are the property of KITECH. To the maximum extent permitted by law, KITECH shall not be liable for indirect or consequential damages arising from the use of the Service.''',
                   style: TextStyle(fontSize: 14, height: 1.5),
                 ),
               ),

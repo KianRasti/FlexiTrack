@@ -451,9 +451,9 @@ class _GamifiedProgressCardState extends State<GamifiedProgressCard> {
                 _buildRuleRow(
                   icon: Icons.shopping_bag_outlined,
                   iconColor: Colors.purple,
-                  title: 'Avatar Shop Cosmetics',
+                  title: 'Avatar Cosmetics',
                   description:
-                      'Spend your hard-earned milestone coins to customize and equip unique profile pictures and avatar borders!',
+                      'Customize and equip unique looks, outfits, and avatar items directly in your profile!',
                   isDark: isDark,
                 ),
 

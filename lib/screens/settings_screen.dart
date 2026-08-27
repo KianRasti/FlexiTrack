@@ -9,11 +9,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:intl/intl.dart';
 import '../services/purchases_service.dart';
+import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/sakura_background.dart';
 import 'admin_broadcast_screen.dart';
-import 'create_tracker_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({Key? key}) : super(key: key);
@@ -252,11 +253,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           const SizedBox(height: 16),
 
-          // Account & Data
+          // Notifications & Reminders
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'Account & Data',
+              'Notifications & Reminders',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -270,43 +271,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
-
                 _buildActionItem(
                   context: context,
-                  icon: Icons.schedule,
-                  title: 'Erase all Schedules Data',
-                  subtitle: 'Clear all schedule cache and background flags',
-                  iconColor: Colors.deepOrange,
-                  titleColor: Colors.deepOrange,
+                  icon: Icons.notifications_active_outlined,
+                  title: 'Send Test Notification',
+                  subtitle: 'Verify system reminder permissions and alert display',
+                  iconColor: colors.primary,
                   onTap: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Erase Schedules?'),
-                        content: const Text(
-                          'This will clear the apps stored schedules and cache. Are you sure?',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text(
-                              'Erase',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true) {
-                      // Schedule erase logic
-                      await _appState.eraseAllSchedules();
+                    try {
+                      await NotificationService().showInstantNotification(
+                        8888,
+                        'FlexiTrack Test Reminder ✨',
+                        'Notifications are active and configured properly on your device!',
+                      );
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Schedules erased.')),
+                          const SnackBar(
+                            content: Text('Test notification sent! Check your notification tray.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        FlexiUI.showErrorSnackBar(
+                          context,
+                          message: 'Could not send test notification: ${ErrorMapper.map(e)}',
                         );
                       }
                     }
@@ -316,18 +306,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 12),
                 _buildActionItem(
                   context: context,
-                  icon: Icons.delete_forever,
-                  title: 'Delete All Data',
-                  subtitle: 'Clear database and reset app',
-                  iconColor: Colors.red,
-                  titleColor: Colors.red,
+                  icon: Icons.schedule_outlined,
+                  title: 'Clear Schedule Cache',
+                  subtitle: 'Reset active alarm timings and schedule flags',
+                  iconColor: Colors.deepOrange,
+                  titleColor: Colors.deepOrange,
                   onTap: () async {
                     final confirm = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        title: const Text('Are you sure?'),
+                        title: const Text('Clear Schedules?'),
                         content: const Text(
-                          'This will delete ALL data. It cannot be undone.',
+                          'This will clear stored alarm schedules from background memory. Are you sure?',
                         ),
                         actions: [
                           TextButton(
@@ -337,52 +327,130 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           TextButton(
                             onPressed: () => Navigator.pop(ctx, true),
                             child: const Text(
-                              'Delete All',
-                              style: TextStyle(color: Colors.red),
+                              'Clear',
+                              style: TextStyle(color: Colors.deepOrange),
                             ),
                           ),
                         ],
                       ),
                     );
                     if (confirm == true) {
+                      await _appState.eraseAllSchedules();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Schedules cleared.')),
+                        );
+                      }
+                    }
+                  },
+                  isDark: isDark,
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
+          // Account & Privacy
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Account & Privacy',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                _buildActionItem(
+                  context: context,
+                  icon: Icons.delete_forever,
+                  title: 'Delete Account & Wipe Data',
+                  subtitle: 'Permanently delete cloud profile and clear all local data',
+                  iconColor: Colors.red,
+                  titleColor: Colors.red,
+                  onTap: () async {
+                    final isUserAuthenticated = Supabase.instance.client.auth.currentUser != null &&
+                        !(Supabase.instance.client.auth.currentUser!.isAnonymous);
+
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Delete Account & Data?'),
+                        content: Text(
+                          isUserAuthenticated
+                              ? 'This will permanently delete your user account, cloud profile, all custom trackers, and entry logs from both cloud and local storage. This action cannot be undone.'
+                              : 'This will erase all trackers and entry logs from this device and reset the application. This action cannot be undone.',
+                          style: const TextStyle(fontSize: 14, height: 1.4),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.red,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Delete Permanently'),
+                          ),
+                        ],
+                      ),
+                    );
+
+                    if (confirm == true) {
+                      if (!mounted) return;
+                      showDialog(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => const Center(
+                          child: Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(20.0),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircularProgressIndicator(),
+                                  SizedBox(height: 16),
+                                  Text('Deleting account & data...'),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+
                       try {
-                        // 1. Delete from cloud if user is authenticated
-                        final user = Supabase.instance.client.auth.currentUser;
-                        if (user != null) {
-                          final trackersResponse = await Supabase.instance.client.from('trackers').select('id').eq('user_id', user.id);
-                          final trackerIds = (trackersResponse as List).map((e) => e['id']).toList();
-                          if (trackerIds.isNotEmpty) {
-                            await Supabase.instance.client.from('entries').delete().inFilter('tracker_id', trackerIds);
-                          }
-                          await Supabase.instance.client
-                              .from('trackers')
-                              .delete()
-                              .eq('user_id', user.id);
-                        }
-                        // 2. Clear local database
-                        await _appState.clearLocalData();
-
-                        // 3. Reset in-memory state
-                        _appState.resetState();
-
-                        // 4. Re-fetch profile to restore identity/Pro status if signed in
-                        if (user != null) {
-                          await _appState.fetchUserProfile(user.id);
-                        }
-
-                        // 5. Re-fetch clean data (reloads default categories)
-                        await _appState.fetchData();
-
+                        await AuthService().deleteAccountAndData(_appState);
                         if (mounted) {
+                          Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('All data deleted.')),
+                            const SnackBar(
+                              content: Text('Account and all data deleted successfully.'),
+                              backgroundColor: Colors.green,
+                            ),
                           );
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop(); // exit settings if pushed as a route
+                          }
                         }
                       } catch (e) {
                         if (mounted) {
+                          Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
                           FlexiUI.showErrorSnackBar(
                             context,
-                            message: 'Delete failed: ${ErrorMapper.map(e)}',
+                            message: 'Deletion failed: ${ErrorMapper.map(e)}',
                           );
                         }
                       }

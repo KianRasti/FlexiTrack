@@ -237,17 +237,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 5: Quests & Avatar Shop Demo
+                  // Page 5: Quests & Avatar Studio
                   _buildPage(
-                    icon: Icons.monetization_on_rounded,
-                    iconColor: Colors.amber,
-                    title: 'Quests & Avatar Shop',
-                    description: 'Maintain your logging streak to progress along the Blossom Garden / Galaxy Quest Trophy Road and buy custom vector avatars!',
+                    icon: Icons.face_rounded,
+                    iconColor: colors.primary,
+                    title: 'Quests & Avatar Studio',
+                    description: 'Maintain your logging streak to progress along the Blossom Garden / Galaxy Quest Trophy Road and customize your avatar look!',
                     child: Column(
                       children: [
-                        _buildFeatureRow(Icons.emoji_events_rounded, Colors.amber, 'Trophy Road Milestones', 'Unlock coins and trophies every 7 days'),
+                        _buildFeatureRow(Icons.emoji_events_rounded, Colors.amber, 'Trophy Road Milestones', 'Unlock prestige trophies every 7 days'),
                         const SizedBox(height: 8),
-                        _buildFeatureRow(Icons.face_rounded, colors.primary, 'Vector Avatar Cosmetics', 'Equip unique animated styles in the Avatar Shop'),
+                        _buildFeatureRow(Icons.face_rounded, colors.primary, 'Vector Avatar Cosmetics', 'Equip unique hairstyles, outfits & styles anytime'),
                       ],
                     ),
                   ),
