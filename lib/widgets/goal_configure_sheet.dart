@@ -44,8 +44,22 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
     _startGoalController = TextEditingController(text: '0');
     _daysController = TextEditingController(text: '30');
 
-    // Pre-select first goal if available, or first field
-    if (_activeGoals.isNotEmpty) {
+    // Smart selection: Target unconfigured metric if one exists to avoid accidental overwrites
+    final hasConsistencyGoal = _activeGoals.any((g) => g.targetFieldId == null);
+    TrackerField? unconfiguredField;
+    for (final f in widget.tracker.fields) {
+      if ((f.type == TrackerFieldType.number || f.type == TrackerFieldType.slider || f.type == TrackerFieldType.duration) &&
+          !_activeGoals.any((g) => g.targetFieldId == f.id)) {
+        unconfiguredField = f;
+        break;
+      }
+    }
+
+    if (!hasConsistencyGoal) {
+      _selectMetric(null);
+    } else if (unconfiguredField != null) {
+      _selectMetric(unconfiguredField.id);
+    } else if (_activeGoals.isNotEmpty) {
       _loadGoalIntoForm(_activeGoals.first);
     }
   }
@@ -627,6 +641,59 @@ class _GoalConfigureSheetState extends State<GoalConfigureSheet> {
                 );
               }
             ),
+            if (days > 0 && days < 7) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline_rounded, color: Colors.amber, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '7-Day Trophy Requirement: Goals must be set for at least 7 days to yield Trophy rewards. Shorter goals are Casual (0 Trophies).',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: widget.isDark ? Colors.amber[200] : Colors.amber[900],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (days >= 7) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.teal.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.emoji_events_rounded, color: Colors.teal, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Qualifies for Milestone Trophies (Earn up to $trophies 🏆)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: widget.isDark ? Colors.tealAccent : Colors.teal[800],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
 
             Text(

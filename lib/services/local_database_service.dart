@@ -655,7 +655,7 @@ class LocalDatabaseService implements BaseDatabaseService {
       'user_id': 'local_user',
       'title': 'Tracker Architect',
       'description': 'Create a new tracker for customized logs',
-      'coin_reward': 50,
+      'coin_reward': 0,
       'trophy_reward': 1,
       'condition_type': 'creation',
       'target_value': 1.0,
@@ -740,11 +740,9 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<List<Entry>> getRecentEntries() async {
     final db = await database;
-    final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
     final result = await db.query(
       'entries',
-      where: 'created_at >= ? AND is_deleted = 0',
-      whereArgs: [sevenDaysAgo.toIso8601String()],
+      where: 'is_deleted = 0',
       orderBy: 'created_at DESC',
     );
     return result.map((json) => Entry.fromMap(json)).toList();
@@ -917,7 +915,40 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<void> syncEntry(Entry entry) async {
     final db = await database;
-    await db.insert('entries', entry.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    final map = entry.toMap();
+    map['system_created_at'] = (map['system_created_at'] ?? entry.createdAt.toIso8601String());
+    await db.insert('entries', map, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> syncGoal(TrackerGoal goal) async {
+    final db = await database;
+    await db.insert('tracker_goals', {
+      'id': goal.id,
+      'tracker_id': goal.trackerId,
+      'target_field_id': goal.targetFieldId,
+      'goal_mode': goal.goalMode,
+      'end_goal': goal.endGoal,
+      'start_goal': goal.startGoal,
+      'activity_type': goal.activityType,
+      'final_time_days': goal.finalTimeDays,
+      'goal_set_at': goal.goalSetAt.toIso8601String(),
+      'is_deleted': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> syncAchievement(TrackerAchievement ach) async {
+    final db = await database;
+    await db.insert('tracker_achievements', ach.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<int> getTotalUniqueLoggedDays() async {
+    final db = await database;
+    final result = await db.rawQuery('''
+      SELECT COUNT(DISTINCT strftime('%Y-%m-%d', COALESCE(system_created_at, created_at))) as count
+      FROM entries
+      WHERE is_deleted = 0
+    ''');
+    return Sqflite.firstIntValue(result) ?? 0;
   }
 
   @override
@@ -925,6 +956,8 @@ class LocalDatabaseService implements BaseDatabaseService {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete('entries');
+      await txn.delete('tracker_goals');
+      await txn.delete('tracker_achievements');
       await txn.delete('tracker_analyses');
       await txn.delete('overall_analyses');
       await txn.delete('trackers');
@@ -969,11 +1002,11 @@ class LocalDatabaseService implements BaseDatabaseService {
     bool isLosing = endGoal < baseline;
 
     int expectedLogs = goalMode == 'log_count' ? endGoal.toInt() : finalTimeDays;
-    bool qualifies = (finalTimeDays >= 7 && expectedLogs >= 10);
+    bool qualifies = (finalTimeDays >= 7 && expectedLogs >= 7);
 
     String fieldLabel = 'entries';
     if (goalMode == 'accumulated_sum') {
-      fieldLabel = 'total accumulated value';
+      fieldLabel = 'accumulated value';
     } else if (goalMode == 'target_value') {
       fieldLabel = 'target value';
     }
@@ -990,9 +1023,9 @@ class LocalDatabaseService implements BaseDatabaseService {
             'id': uuid.v4(),
             'tracker_id': trackerId,
             'user_id': 'local_user',
-            'title': 'Consistency Streak: Week $w',
-            'description': 'Maintain a ${w * 7}-day daily log streak in real-time',
-            'coin_reward': w * 100,
+            'title': 'Consistency Milestone: Week $w',
+            'description': 'Maintain a ${w * 7}-day logging journey',
+            'coin_reward': 0,
             'trophy_reward': 1,
             'condition_type': 'streak_consistency',
             'target_value': (w * 7).toDouble(),
@@ -1003,18 +1036,17 @@ class LocalDatabaseService implements BaseDatabaseService {
       }
 
       // 2. Main Milestones: based on difficulty class (activityType)
-      final bool isHighDiffGoal = activityType.startsWith('finance') || activityType == 'business';
+      final bool isHighDiffGoal = activityType.startsWith('finance') || activityType == 'business' || finalTimeDays > 60;
       if (isHighDiffGoal) {
         // High Difficulty Road (4 Milestones: 25%, 50%, 75%, 100%)
         final steps = [0.25, 0.50, 0.75, 1.0];
         final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone', 'Diamond Milestone'];
-        final coins = [200, 400, 600, 1000];
         final trophies = [1, 1, 1, 2];
 
         for (int i = 0; i < 4; i++) {
           double targetVal;
           if (goalMode == 'log_count') {
-            targetVal = endGoal * steps[i];
+            targetVal = baseline + (delta * steps[i]);
           } else {
             targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
           }
@@ -1024,8 +1056,8 @@ class LocalDatabaseService implements BaseDatabaseService {
             'tracker_id': trackerId,
             'user_id': 'local_user',
             'title': titles[i],
-            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
-            'coin_reward': coins[i],
+            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(targetVal % 1 == 0 ? 0 : 1)})',
+            'coin_reward': 0,
             'trophy_reward': trophies[i],
             'condition_type': '${goalMode}_$conditionSuffix',
             'target_value': targetVal,
@@ -1037,13 +1069,12 @@ class LocalDatabaseService implements BaseDatabaseService {
         // Standard Road (3 Milestones: 35%, 70%, 100%)
         final steps = [0.35, 0.70, 1.0];
         final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone'];
-        final coins = [150, 300, 600];
         final trophies = [1, 1, 1];
 
         for (int i = 0; i < 3; i++) {
           double targetVal;
           if (goalMode == 'log_count') {
-            targetVal = endGoal * steps[i];
+            targetVal = baseline + (delta * steps[i]);
           } else {
             targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
           }
@@ -1053,8 +1084,8 @@ class LocalDatabaseService implements BaseDatabaseService {
             'tracker_id': trackerId,
             'user_id': 'local_user',
             'title': titles[i],
-            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
-            'coin_reward': coins[i],
+            'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(targetVal % 1 == 0 ? 0 : 1)})',
+            'coin_reward': 0,
             'trophy_reward': trophies[i],
             'condition_type': '${goalMode}_$conditionSuffix',
             'target_value': targetVal,
@@ -1064,15 +1095,14 @@ class LocalDatabaseService implements BaseDatabaseService {
         }
       }
     } else {
-      // Casual Mode (No Trophies, lower coin payouts)
+      // Casual / Fast Milestones (35%, 70%, 100%)
       final steps = [0.35, 0.70, 1.0];
       final titles = ['Bronze Milestone', 'Silver Milestone', 'Gold Milestone'];
-      final coins = [25, 50, 100];
 
       for (int i = 0; i < 3; i++) {
         double targetVal;
         if (goalMode == 'log_count') {
-          targetVal = endGoal * steps[i];
+          targetVal = baseline + (delta * steps[i]);
         } else {
           targetVal = isLosing ? (baseline - delta * steps[i]) : (baseline + delta * steps[i]);
         }
@@ -1082,8 +1112,8 @@ class LocalDatabaseService implements BaseDatabaseService {
           'tracker_id': trackerId,
           'user_id': 'local_user',
           'title': titles[i],
-          'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(1)})',
-          'coin_reward': coins[i],
+          'description': 'Reach ${(steps[i] * 100).toInt()}% of your $fieldLabel goal (${targetVal.toStringAsFixed(targetVal % 1 == 0 ? 0 : 1)})',
+          'coin_reward': 0,
           'trophy_reward': 0,
           'condition_type': '${goalMode}_$conditionSuffix',
           'target_value': targetVal,
@@ -1155,11 +1185,19 @@ class LocalDatabaseService implements BaseDatabaseService {
     );
     
     // Delete the goal itself
-    await db.delete(
-      'tracker_goals',
-      where: 'tracker_id = ? AND (target_field_id = ? OR (target_field_id IS NULL AND ? IS NULL))',
-      whereArgs: [trackerId, targetFieldId, targetFieldId],
-    );
+    if (targetFieldId != null) {
+      await db.delete(
+        'tracker_goals',
+        where: 'tracker_id = ? AND target_field_id = ?',
+        whereArgs: [trackerId, targetFieldId],
+      );
+    } else {
+      await db.delete(
+        'tracker_goals',
+        where: 'tracker_id = ? AND (target_field_id IS NULL OR target_field_id = "")',
+        whereArgs: [trackerId],
+      );
+    }
 
     // Update trackers table row with next remaining goal or null
     final remaining = await db.query('tracker_goals', where: 'tracker_id = ? AND is_deleted = 0', whereArgs: [trackerId]);
@@ -1216,7 +1254,6 @@ class LocalDatabaseService implements BaseDatabaseService {
     final trackers = await db.query('trackers', where: 'id = ?', whereArgs: [trackerId]);
     if (trackers.isEmpty) return [];
     final tMap = trackers.first;
-    
     
     int currentStreak = (tMap['current_streak'] as num?)?.toInt() ?? 0;
     int maxStreak = (tMap['max_streak'] as num?)?.toInt() ?? 0;
@@ -1341,7 +1378,6 @@ class LocalDatabaseService implements BaseDatabaseService {
 
     final List<TrackerAchievement> newlyUnlocked = [];
     final List<String> unlockIds = [];
-    int earnedCoins = 0;
     int earnedTrophies = 0;
 
     for (var row in locked) {
@@ -1350,7 +1386,7 @@ class LocalDatabaseService implements BaseDatabaseService {
       
       // Parse condition type (e.g. 'streak_consistency', 'accumulated_sum_field-id', 'target_value_field-id')
       final condType = ach.conditionType;
-      
+
       if (condType == 'streak' || condType == 'streak_consistency') {
         met = currentStreak >= ach.targetValue;
       } else if (condType == 'log_count') {
@@ -1362,6 +1398,8 @@ class LocalDatabaseService implements BaseDatabaseService {
           targetField = condType.substring('accumulated_sum_'.length);
         } else if (condType.startsWith('target_value_')) {
           targetField = condType.substring('target_value_'.length);
+        } else if (condType.startsWith('log_count_')) {
+          targetField = condType.substring('log_count_'.length);
         }
         
         if (targetField == 'consistency') {
@@ -1394,7 +1432,6 @@ class LocalDatabaseService implements BaseDatabaseService {
       if (met) {
         newlyUnlocked.add(ach);
         unlockIds.add(ach.id);
-        earnedCoins += ach.coinReward;
         earnedTrophies += ach.trophyReward;
       }
     }
@@ -1405,11 +1442,9 @@ class LocalDatabaseService implements BaseDatabaseService {
         'unlocked_at': DateTime.now().toIso8601String(),
       }, where: 'id IN (${unlockIds.map((_) => '?').join(',')})', whereArgs: unlockIds);
 
-      // Local coins/trophies update
+      // Local trophies update
       final prefs = await SharedPreferences.getInstance();
-      final localCoins = prefs.getInt('cached_coins') ?? 0;
       final localTrophies = prefs.getInt('cached_trophies') ?? 0;
-      await prefs.setInt('cached_coins', localCoins + earnedCoins);
       await prefs.setInt('cached_trophies', localTrophies + earnedTrophies);
     }
 
@@ -1448,12 +1483,44 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<int> getCalculatedTrophyCount() async {
     final db = await database;
+
+    // Self-heal: ensure every existing tracker has its +1 Trophy 'Tracker Architect' creation achievement
+    final allTrackers = await db.query('trackers', where: 'is_deleted = 0');
+    for (var t in allTrackers) {
+      final tId = t['id'] as String;
+      final existingCreation = await db.query(
+        'tracker_achievements',
+        where: 'tracker_id = ? AND condition_type = "creation"',
+        whereArgs: [tId],
+      );
+      if (existingCreation.isEmpty) {
+        await db.insert('tracker_achievements', {
+          'id': uuid.v4(),
+          'tracker_id': tId,
+          'user_id': 'local_user',
+          'title': 'Tracker Architect',
+          'description': 'Create a new tracker for customized logs',
+          'coin_reward': 0,
+          'trophy_reward': 1,
+          'condition_type': 'creation',
+          'target_value': 1.0,
+          'is_unlocked': 1,
+          'unlocked_at': DateTime.now().toIso8601String(),
+        });
+      }
+    }
+
     final result = await db.rawQuery('''
       SELECT SUM(ta.trophy_reward) as total
       FROM tracker_achievements ta
       WHERE ta.is_unlocked = 1
     ''');
-    final val = Sqflite.firstIntValue(result) ?? 0;
-    return val;
+    final achTrophies = Sqflite.firstIntValue(result) ?? 0;
+
+    // Add Quest Stage Milestones (1 trophy for every 7 cumulative active logged days)
+    final totalDays = await getTotalUniqueLoggedDays();
+    final questTrophies = totalDays ~/ 7;
+
+    return achTrophies + questTrophies;
   }
 }

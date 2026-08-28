@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
@@ -28,6 +29,10 @@ class CreateTrackerScreen extends StatefulWidget {
 class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   final GlobalKey _sendButtonKey = GlobalKey();
   final GlobalKey _buildTrackerKey = GlobalKey();
+  final GlobalKey _demoCategoryPickerKey = GlobalKey();
+  final GlobalKey _promptInputKey = GlobalKey();
+  final GlobalKey _schemaReviewKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
   final _promptController = TextEditingController();
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
@@ -36,13 +41,67 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   Map<String, dynamic>? _schema;
   String? _selectedCategory;
   int _refinementCount = 0;
+  int _demoStep = 0;
+  Timer? _typewriterTimer;
 
   @override
   void initState() {
     super.initState();
     if (widget.isDemoMode) {
-      _promptController.text = 'Track my daily energy levels, workout habits, and notes';
+      _promptController.text = '';
+      _demoStep = 0;
     }
+  }
+
+  void _animatePresetPrompt(String promptText) {
+    _typewriterTimer?.cancel();
+    _promptController.text = '';
+    int charIndex = 0;
+    _typewriterTimer = Timer.periodic(const Duration(milliseconds: 18), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (charIndex < promptText.length) {
+        charIndex++;
+        setState(() {
+          _promptController.text = promptText.substring(0, charIndex);
+        });
+      } else {
+        timer.cancel();
+        setState(() {
+          _demoStep = 1;
+        });
+      }
+    });
+  }
+
+  void _showDemoCompleteDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle, color: Colors.green),
+            SizedBox(width: 8),
+            Text('Tour Complete!'),
+          ],
+        ),
+        content: const Text(
+          'You just experienced the full AI Tracker Builder flow! You can now start creating your own custom habit and activity trackers.',
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pop(context);
+            },
+            child: const Text('Back to Home'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _executeDemoGeneration() {
@@ -64,6 +123,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
             'id': 'workout_done',
             'label': 'Completed Workout',
             'type': 'boolean',
+            'unit': 'Yes/No',
           },
           {
             'id': 'mood_score',
@@ -82,13 +142,26 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       };
       _nameController.text = 'Daily Energy & Habit Tracker (Demo)';
       _descController.text = 'Track daily energy levels, workout routines, and notes';
-      _messages.add(ChatMessage(role: 'user', content: 'Track my daily energy levels, workout habits, and notes'));
+      _messages.add(ChatMessage(role: 'user', content: _promptController.text.isNotEmpty ? _promptController.text : 'Track daily energy levels, workout habits, and notes'));
       _messages.add(ChatMessage(role: 'assistant', content: jsonEncode(_schema)));
+      _demoStep = 2;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          380.0,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+        );
+      }
     });
   }
 
   @override
   void dispose() {
+    _typewriterTimer?.cancel();
+    _scrollController.dispose();
     _promptController.dispose();
     _nameController.dispose();
     _descController.dispose();
@@ -528,10 +601,11 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: EdgeInsets.only(
+            controller: _scrollController,
+            padding: const EdgeInsets.only(
               left: 16,
               right: 16,
-              top: widget.isDemoMode ? 160 : 16,
+              top: 16,
               bottom: 150,
             ),
             children: [
@@ -603,14 +677,75 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
               ),
               const SizedBox(height: 24),
 
+              // Demo category picker for interactive tour
+              if (widget.isDemoMode && _schema == null)
+                Container(
+                  key: _demoCategoryPickerKey,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.lightbulb_outline_rounded, color: colors.primary, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Demo Categories (Tour Helper)',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: colors.primary),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Select a category below to see how prompts format database schemas:',
+                        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ActionChip(
+                            label: const Text('Fitness & Gym', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            backgroundColor: colors.surfaceContainerLow,
+                            onPressed: () {
+                              _animatePresetPrompt('Track daily workouts with exercise name, sets, reps, weight in kg, and energy level');
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('Daily Habits', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            backgroundColor: colors.surfaceContainerLow,
+                            onPressed: () {
+                              _animatePresetPrompt('Track water intake in liters, meditation minutes, and mood score (1-10)');
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('Budget & Expenses', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            backgroundColor: colors.surfaceContainerLow,
+                            onPressed: () {
+                              _animatePresetPrompt('Track daily expenses with item description, category, amount spent in USD, and payment method');
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
               // Input Area
               Container(
+                key: _promptInputKey,
                 decoration: BoxDecoration(
                   color: isDark ? colors.surfaceContainerLowest : Colors.white,
                   borderRadius: BorderRadius.circular(16),
                   border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
+                  boxShadow: isDark ? [] : colors.ambientShadow,
                 ),
                 child: Column(
                   children: [
@@ -650,11 +785,16 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                           ),
                           InkWell(
                             key: _sendButtonKey,
-                            onTap:
-                                (_promptController.text.trim().isEmpty ||
-                                    _loading)
-                                 ? null
-                                 : _handleSendPrompt,
+                            onTap: (_promptController.text.trim().isEmpty || _loading)
+                                ? null
+                                : () {
+                                    if (widget.isDemoMode) {
+                                      _executeDemoGeneration();
+                                      setState(() => _demoStep = 2);
+                                    } else {
+                                      _handleSendPrompt();
+                                    }
+                                  },
                             child: CircleAvatar(
                               backgroundColor:
                                   (_promptController.text.trim().isEmpty ||
@@ -756,13 +896,13 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 ),
                 const SizedBox(height: 12),
                 Container(
+                  key: _schemaReviewKey,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: isDark ? colors.surfaceContainerLowest : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
+                    boxShadow: isDark ? [] : colors.ambientShadow,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1081,21 +1221,18 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                         onPressed: _loading
                             ? null
                             : () {
-                                if (widget.isDemoMode && _schema == null) {
-                                  _executeDemoGeneration();
+                                if (widget.isDemoMode) {
+                                  _showDemoCompleteDialog();
                                 } else {
                                   _handleSave();
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: widget.isDemoMode ? Colors.amber[700] : colors.primary,
-                          foregroundColor: widget.isDemoMode ? Colors.black : Colors.white,
+                          backgroundColor: colors.primary,
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
-                            side: widget.isDemoMode
-                                ? const BorderSide(color: Colors.amberAccent, width: 2.5)
-                                : BorderSide.none,
                           ),
                         ),
                       ),
@@ -1105,20 +1242,85 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
               ),
             ),
           if (widget.isDemoMode)
-            SpotlightChalkOverlay(
-              targetKey: _schema == null ? _sendButtonKey : _buildTrackerKey,
-              spotlightRadius: _schema == null ? 24.0 : 16.0,
-              spotlightPadding: _schema == null ? 6.0 : 8.0,
-              overlayColor: const Color(0x55000000),
-              title: 'Interactive Guided Overlay Tour',
-              description: _schema == null
-                  ? 'Step 1: The prompt below is pre-filled. Tap the REAL blue send button (➤) highlighted below to auto-build your habit schema!'
-                  : 'Step 2: Preset metrics generated in the real screen view! Tap the REAL "Build Tracker" button highlighted at the bottom to complete this tour.',
-              onClose: () => Navigator.pop(context),
-            ),
+            _buildDemoOverlay(colors, isDark),
         ],
       ),
     );
+  }
+
+  Widget _buildDemoOverlay(AppThemeColors colors, bool isDark) {
+    if (_demoStep == 0) {
+      return SpotlightChalkOverlay(
+        targetKey: _demoCategoryPickerKey,
+        spotlightRadius: 20.0,
+        spotlightPadding: 6.0,
+        stepBadge: 'Step 1/4',
+        chalkColor: colors.primary,
+        bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        bannerTextColor: colors.onSurface,
+        bannerPosition: SpotlightBannerPosition.bottom,
+        overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+        title: 'Select a Demo Category',
+        description: 'Pick any category from the helper box above to see how FlexiTrack formats natural prompts and auto-generates custom database schemas!',
+        onClose: () => Navigator.pop(context),
+      );
+    } else if (_demoStep == 1) {
+      return SpotlightChalkOverlay(
+        targetKey: _sendButtonKey,
+        spotlightRadius: 24.0,
+        spotlightPadding: 6.0,
+        stepBadge: 'Step 2/4',
+        chalkColor: Colors.amber,
+        bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        bannerTextColor: colors.onSurface,
+        bannerPosition: SpotlightBannerPosition.top,
+        overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+        title: 'Generate Custom Database Schema',
+        description: 'The natural prompt is auto-filled! Tap the send button (➤) to build your database schema.',
+        onClose: () => Navigator.pop(context),
+      );
+    } else if (_demoStep == 2) {
+      return SpotlightChalkOverlay(
+        targetKey: _schemaReviewKey,
+        spotlightRadius: 20.0,
+        spotlightPadding: 8.0,
+        stepBadge: 'Step 3/4',
+        chalkColor: Colors.purpleAccent,
+        bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        bannerTextColor: colors.onSurface,
+        bannerPosition: SpotlightBannerPosition.bottom,
+        overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+        title: 'Review & Customize Before Saving',
+        description: 'Explore the generated schema: tap "Manual Edit" to tweak data fields, select category groups, or tap "Edit Prompt" to refine with AI!',
+        actionWidget: ElevatedButton.icon(
+          onPressed: () => setState(() => _demoStep = 3),
+          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+          label: const Text('Proceed to Build Tracker ➔', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: colors.primary,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(38),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        onClose: () => Navigator.pop(context),
+      );
+    } else {
+      return SpotlightChalkOverlay(
+        targetKey: _buildTrackerKey,
+        spotlightRadius: 16.0,
+        spotlightPadding: 8.0,
+        stepBadge: 'Final Step',
+        chalkColor: Colors.teal,
+        bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        bannerTextColor: colors.onSurface,
+        bannerPosition: SpotlightBannerPosition.top,
+        overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+        title: 'Build Tracker & Complete Tour',
+        description: 'Tap the "Build Tracker" button at the bottom to finalize your custom tracker!',
+        onClose: () => Navigator.pop(context),
+      );
+    }
   }
 }
 

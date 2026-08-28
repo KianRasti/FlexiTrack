@@ -27,25 +27,89 @@ class AnalysisScreen extends StatefulWidget {
 
 class _AnalysisScreenState extends State<AnalysisScreen> {
   final GlobalKey _refreshBtnKey = GlobalKey();
+  final GlobalKey _timeRangeKey = GlobalKey();
+  final GlobalKey _generateBtnKey = GlobalKey();
+  final GlobalKey _trendsSectionKey = GlobalKey();
+  final GlobalKey _correlationsSectionKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
+
   String _timeRange = "30d";
   bool _loading = false;
   Map<String, dynamic>? _analysis;
   DateTime? _analysisDate;
   bool _showDeepDive = false;
+  int _demoAnalyticsStep = 0; // 0: Time Range, 1: Generate Button, 2: Trends/DeepDive, 3: Correlations
+
+  final Map<String, String> _timeRangeLabels = {
+    "7d": "7 Days",
+    "14d": "14 Days",
+    "30d": "30 Days",
+    "3m": "3 Months",
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isDemoMode) {
+      _demoAnalyticsStep = 0;
+    }
+  }
 
   void _runDemoAnalysis() {
     setState(() {
       _loading = false;
       _analysisDate = DateTime.now();
+      _showDeepDive = true;
+      _demoAnalyticsStep = 2; // Advance to showcasing generated sections
       _analysis = {
-        'summary': '### 🤖 AI Multi-Metric Correlation Report (Demo)\n\n'
-            '**Key Insight Identified:**\n'
-            'Your recorded **Energy Level ≥ 7** directly predicts a **35% increase in Focus & Habit Streak**.\n\n'
-            '**Detailed Breakdown:**\n'
-            '* **Sleep & Morning Energy:** Sleeping 7.5+ hours produces peak morning energy.\n'
-            '* **Habit Completion:** 85% of workouts were logged on high-energy days.\n'
-            '* **Actionable Tip:** Schedule high-priority tasks between 9:00 AM and 11:30 AM.',
-        'correlation_matrix': {'Energy Level': 0.85, 'Workout': 0.72},
+        'summary': 'Your recorded Sleep Duration strongly correlates with high Workout Intensity (+38%) and morning Focus Rating (+42%). Maintaining evening wind-downs directly predicts an 85% goal milestone achievement rate.',
+        'deep_dive': '### 🔍 Multi-Metric Deep Dive & Habit Stacking\n\n'
+            '1. **Optimal Performance Window:**\n'
+            '   * Data indicates that sleeping between **10:30 PM – 6:30 AM** (7.5–8.0 hrs) yields peak energy and mental clarity.\n\n'
+            '2. **The Habit Loop Synergy:**\n'
+            '   * Scheduling **Deep Work Sessions** before noon is **2.4x more consistent** on days following logged morning workouts.\n\n'
+            '3. **Actionable Recommendations:**\n'
+            '   * Set a 7-day consistency target goal for **Sleep (7.5+ hrs)** to compound your streak multiplier and unlock Trophy Road milestones 🏆!',
+        'correlations': [
+          {
+            'variable1': 'Sleep Quality',
+            'variable2': 'Workout Intensity',
+            'var1_icon_key': 'mindfulness',
+            'var2_icon_key': 'fitness',
+            'strength': 'Strong Positive (+0.88)',
+            'description': 'Higher sleep quality ratings (4+ stars) directly elevate physical training performance and endurance.',
+          },
+          {
+            'variable1': 'Deep Work Hours',
+            'variable2': 'Screen Time',
+            'var1_icon_key': 'productivity',
+            'var2_icon_key': 'other',
+            'strength': 'Strong Negative (-0.74)',
+            'description': 'Unscheduled evening screen time inversely impacts next-day deep study focus and completion.',
+          },
+          {
+            'variable1': 'Budget Consistency',
+            'variable2': 'Coffee / Dining Out',
+            'var1_icon_key': 'finance',
+            'var2_icon_key': 'other',
+            'strength': 'Strong Negative (-0.81)',
+            'description': 'Unplanned weekday coffee purchases account for 78% of variable budget variance.',
+          },
+        ],
+        'trends': [
+          {
+            'metric': 'Workout Consistency',
+            'direction': 'up',
+            'percentage': '+28% (4.5x/wk)',
+            'description': 'Training volume has steadily climbed over the last 30-day period.',
+          },
+          {
+            'metric': 'Average Sleep Time',
+            'direction': 'up',
+            'percentage': '7.8 hrs (+12%)',
+            'description': 'Rest duration stabilized above the recommended 7.5 hr threshold.',
+          },
+        ],
         'created_at': DateTime.now().toIso8601String(),
       };
     });
@@ -148,87 +212,53 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text('Cancel', style: TextStyle(color: colors.onSurfaceVariant)),
           ),
-          ElevatedButton.icon(
+          ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              await AdService.instance.showRewardedAd(
-                onRewardEarned: () {
-                  appState.logAdWatched('ai_analysis_unlimited');
-                },
-                onFailed: () {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('No ad available currently. Proceeding with AI analysis!'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  }
-                },
-              );
-
-              // Allow generation after ad completes or fallback
-              onGranted();
+              _showAdwallAndExecute(onGranted);
             },
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Watch Ad & Generate'),
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.primary,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
+            child: const Text('Watch Ad', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  final Map<String, String> _timeRangeLabels = {
-    "7d": "7 Days",
-    "14d": "14 Days",
-    "30d": "30 Days",
-    "3m": "3 Months",
-  };
+  void _showAdwallAndExecute(VoidCallback onGranted) async {
+    final bool adSuccess = await AdService.instance.showRewardedAd(
+      onRewardEarned: () {
+        onGranted();
+      },
+      onFailed: () {
+        FlexiUI.showSnackBar(
+          context,
+          message: 'No ads available currently. Proceeding with analysis.',
+          backgroundColor: Colors.orange,
+        );
+        onGranted();
+      },
+    );
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final appState = Provider.of<AppState>(context, listen: false);
-      if (appState.overallAnalyses.isNotEmpty) {
-        setState(() {
-          final firstAnalysis = appState.overallAnalyses.first;
-          final Map<String, dynamic> decoded = jsonDecode(firstAnalysis.analysisData);
-          _analysis = decoded;
-          _analysisDate = firstAnalysis.createdAt;
-          
-          final savedRangeText = decoded['time_range'];
-          if (savedRangeText != null) {
-            final matchedKey = _timeRangeLabels.entries
-                .firstWhere(
-                  (entry) => entry.value == savedRangeText,
-                  orElse: () => const MapEntry('30d', '30 Days'),
-                )
-                .key;
-            _timeRange = matchedKey;
-          }
-        });
-      }
-    });
+    if (!adSuccess && mounted) {
+      onGranted();
+    }
   }
 
   Future<void> _fetchAndAnalyze(String range, {bool force = false}) async {
     final appState = Provider.of<AppState>(context, listen: false);
-    // No local API key check needed. Handled by Supabase Edge Function.
 
     setState(() {
       _loading = true;
     });
 
     try {
-      // Check overall entry count
       if (appState.recentEntries.length < 4) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -241,7 +271,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         return;
       }
 
-      // 1. Fetch trackers and entries
       final trackers = appState.trackers;
       final Map<String, List<Entry>> trackerEntries = {};
 
@@ -271,11 +300,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         return;
       }
 
-      // Convert to format for AI
       final activeTrackerData = [];
       for (var t in trackers) {
         if (trackerEntries.containsKey(t.id)) {
-          // get schema points
           activeTrackerData.add({
             'tracker_name': t.name,
             'description': t.description,
@@ -292,31 +319,30 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       }
 
       if (!mounted) return;
-      setState(() => _timeRange = range);
 
-      final result = await AIService.generateAnalysis(
+      final res = await AIService.generateAnalysis(
         activeTrackerData,
-        _timeRangeLabels[range]!,
+        range,
         appState.isPro,
       );
 
-      result['time_range'] = _timeRangeLabels[range];
-
-      await appState.consumeAnalysisToken();
-      await appState.saveAnalysisResult(result);
-
-      setState(() {
-        _analysis = result;
-        _analysisDate = appState.overallAnalyses.isNotEmpty
-            ? appState.overallAnalyses.first.createdAt
-            : DateTime.now();
-        _showDeepDive = false;
-      });
+      if (mounted) {
+        setState(() {
+          _analysis = res;
+          _analysisDate = DateTime.now();
+          _timeRange = range;
+        });
+      }
     } catch (e) {
-      if (!mounted) return;
-      FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+      if (mounted) {
+        FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -337,36 +363,39 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   Widget _buildTimeRangeButtons() {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
-    return AppHorizontalScrollView(
-      child: Row(
-        children: _timeRangeLabels.keys.map((range) {
-          final isSelected = _timeRange == range;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              label: Text(_timeRangeLabels[range]!),
-              selected: isSelected,
-              onSelected: _loading
-                  ? null
-                  : (selected) {
-                      if (selected) {
-                        _handleAnalysisRequest(context, () {
-                          _fetchAndAnalyze(range);
-                        });
-                      }
-                    },
-              selectedColor: colors.primary,
-              labelStyle: TextStyle(
-                color: isSelected
-                    ? colors.onPrimary
-                    : colors.onSurfaceVariant,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+    return Container(
+      key: _timeRangeKey,
+      child: AppHorizontalScrollView(
+        child: Row(
+          children: _timeRangeLabels.keys.map((range) {
+            final isSelected = _timeRange == range;
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(_timeRangeLabels[range]!),
+                selected: isSelected,
+                onSelected: _loading
+                    ? null
+                    : (selected) {
+                        if (selected) {
+                          _handleAnalysisRequest(context, () {
+                            _fetchAndAnalyze(range);
+                          });
+                        }
+                      },
+                selectedColor: colors.primary,
+                labelStyle: TextStyle(
+                  color: isSelected
+                      ? colors.onPrimary
+                      : colors.onSurfaceVariant,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+                backgroundColor: colors.surfaceContainerLow,
+                shape: const StadiumBorder(side: BorderSide(color: Colors.transparent)),
               ),
-              backgroundColor: colors.surfaceContainerLow,
-              shape: const StadiumBorder(side: BorderSide(color: Colors.transparent)),
-            ),
-          );
-        }).toList(),
+            );
+          }).toList(),
+        ),
       ),
     );
   }
@@ -376,22 +405,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final appState = Provider.of<AppState>(context);
-
-    // Sync displayed analysis with the latest generated analysis in AppState (only if not in demo mode)
-    if (!widget.isDemoMode) {
-      if (appState.overallAnalyses.isNotEmpty) {
-        final latest = appState.overallAnalyses.first;
-        try {
-          _analysis = jsonDecode(latest.analysisData);
-          _analysisDate = latest.createdAt;
-        } catch (e) {
-          debugPrint("Error decoding latest analysis in build: $e");
-        }
-      } else {
-        _analysis = null;
-        _analysisDate = null;
-      }
-    }
 
     return SakuraBackground(
       isEnabled: appState.activeTheme == 'blossom',
@@ -429,561 +442,598 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         body: Stack(
           children: [
             ListView(
-              padding: EdgeInsets.only(
+              controller: _scrollController,
+              padding: const EdgeInsets.only(
                 left: 16,
                 right: 16,
-                top: widget.isDemoMode ? 160 : 16,
+                top: 16,
                 bottom: 24,
               ),
               children: [
                 _buildTimeRangeButtons(),
-          const SizedBox(height: 24),
+                const SizedBox(height: 24),
 
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.only(top: 64),
-              child: Center(
-                child: Column(
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text(
-                      'Analyzing your data...',
-                      style: TextStyle(color: Colors.grey),
+                if (_loading)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 64),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircularProgressIndicator(color: colors.primary),
+                          const SizedBox(height: 16),
+                          Text(
+                            'AI is analyzing your habit correlations...',
+                            style: TextStyle(
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (_analysis == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 32),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              color: colors.primary.withValues(alpha: 0.1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.psychology,
+                              size: 64,
+                              color: colors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            'Ready for Insights?',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Generate your deep AI analysis for the selected time range.',
+                            style: TextStyle(
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 32),
+                          ElevatedButton.icon(
+                            key: _generateBtnKey,
+                            onPressed: () {
+                              if (widget.isDemoMode) {
+                                _runDemoAnalysis();
+                              } else {
+                                _handleAnalysisRequest(context, () {
+                                  _fetchAndAnalyze(_timeRange);
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.analytics),
+                            label: const Text('Generate Analysis'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 32,
+                                vertical: 16,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 40),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isDark ? colors.surfaceContainerLowest : Colors.grey[50],
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.info_outline, color: colors.primary, size: 20),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'How AI Analysis Works',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? Colors.white : Colors.black,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'FlexiTrack uses advanced AI models to scan your daily habit logs, find hidden patterns, and generate correlations.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.4,
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '💡 Tip: For best results, track at least one objective metric (like meditation duration or steps) alongside a subjective rating (like mood or energy) for at least 7 days.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (_analysis != null) ...[
+                  // AI Insights
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome,
+                        color: colors.primary,
+                        size: 24,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'AI Insights',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    key: _trendsSectionKey,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [colors.primary, colors.secondary],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.primary.withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Targeted Insights: ${_timeRangeLabels[_timeRange] ?? _timeRange}',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (_analysisDate != null)
+                              Text(
+                                DateFormat('MMM d, y • h:mm a').format(_analysisDate!.toLocal()),
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _analysis!['summary'] ?? '',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () =>
+                              setState(() => _showDeepDive = !_showDeepDive),
+                          icon: const Icon(
+                            Icons.psychology,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                          label: Text(
+                            _showDeepDive ? 'Hide Deep Dive' : 'Read Deep Dive',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(alpha: 0.2),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_showDeepDive && _analysis!['deep_dive'] != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                        boxShadow: isDark ? [] : colors.ambientShadow,
+                      ),
+                      child: MarkdownBody(
+                        data: _analysis!['deep_dive'].toString(),
+                        styleSheet: MarkdownStyleSheet(
+                          p: TextStyle(
+                            color: isDark ? Colors.grey[300] : Colors.grey[800],
+                            fontSize: 14,
+                            height: 1.5,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
-                ),
-              ),
-            )
-          else if (_analysis == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 64),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.auto_awesome,
-                      size: 64,
-                      color: isDark ? Colors.grey[700] : Colors.grey[300],
-                    ),
-                    const SizedBox(height: 16),
+
+                  const SizedBox(height: 32),
+
+                  // Correlations Section
+                  if (_analysis!['correlations'] != null &&
+                      (_analysis!['correlations'] as List).isNotEmpty) ...[
                     Text(
-                      'Ready for Insights?',
+                      'Correlations',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : Colors.black,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Generate your deep AI analysis for the selected time range.',
-                      style: TextStyle(
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 32),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        _handleAnalysisRequest(context, () {
-                          _fetchAndAnalyze(_timeRange);
-                        });
-                      },
-                      icon: const Icon(Icons.analytics),
-                      label: const Text('Generate Analysis'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 32,
-                          vertical: 16,
-                        ),
-                        shape: RoundedRectangleBorder(
+                    const SizedBox(height: 16),
+                    ...(_analysis!['correlations'] as List).asMap().entries.map((entry) {
+                      final index = entry.key;
+                      final corr = entry.value;
+                      final var1 = (corr['variable1'] ?? corr['factors']?[0] ?? 'Metric A').toString();
+                      final var2 = (corr['variable2'] ?? corr['factors']?[1] ?? 'Metric B').toString();
+                      final strengthStr = (corr['strength'] ?? 'Moderate').toString();
+                      final desc = (corr['description'] ?? corr['explanation'] ?? '').toString();
+
+                      return Container(
+                        key: index == 0 ? _correlationsSectionKey : null,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: isDark ? colors.surfaceContainerLowest : Colors.white,
                           borderRadius: BorderRadius.circular(16),
+                          border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                          boxShadow: isDark ? [] : colors.ambientShadow,
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 40),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? colors.surfaceContainerLowest : Colors.grey[50],
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.info_outline, color: colors.primary, size: 20),
-                              const SizedBox(width: 8),
-                              Text(
-                                'How AI Analysis Works',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.white : Colors.black,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'FlexiTrack uses advanced AI models to scan your daily habit logs, find hidden patterns, and generate correlations.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.4,
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '💡 Tip: For best results, track at least one objective metric (like meditation duration or steps) alongside a subjective rating (like mood or energy) for at least 7 days.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.4,
-                              fontWeight: FontWeight.w500,
-                              color: colors.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else if (_analysis != null) ...[
-            // AI Insights
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome,
-                  color: colors.primary,
-                  size: 24,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'AI Insights',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [colors.primary, colors.secondary],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.primary.withValues(alpha: 0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Targeted Insights: ${_timeRangeLabels[_timeRange]}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (_analysisDate != null)
-                        Text(
-                          DateFormat('MMM d, y • h:mm a').format(_analysisDate!.toLocal()),
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _analysis!['summary'] ?? '',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    onPressed: () =>
-                        setState(() => _showDeepDive = !_showDeepDive),
-                    icon: const Icon(
-                      Icons.psychology,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    label: Text(
-                      _showDeepDive ? 'Hide Deep Dive' : 'Read Deep Dive',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.2),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (_showDeepDive && _analysis!['deep_dive'] != null) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
-                ),
-                child: MarkdownBody(
-                  data: _analysis!['deep_dive'],
-                  styleSheet: MarkdownStyleSheet(
-                    p: TextStyle(
-                      color: isDark ? Colors.grey[300] : Colors.grey[800],
-                      fontSize: 14,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 32),
-
-            // Correlations
-            if (_analysis!['correlations'] != null &&
-                (_analysis!['correlations'] as List).isNotEmpty) ...[
-              Text(
-                'Correlations',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ...(_analysis!['correlations'] as List).map((corr) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.grey[800]
-                                      : Colors.grey[100],
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  analysisIcons[corr['var1_icon_key']] ?? '📊',
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Icon(
-                                  Icons.sync_alt,
-                                  size: 16,
-                                  color: Colors.grey[400],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.grey[800]
-                                      : Colors.grey[100],
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  analysisIcons[corr['var2_icon_key']] ?? '📊',
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.green.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              corr['strength'] ?? '',
-                              style: const TextStyle(
-                                color: Colors.green,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${formatMetricName(corr["variable1"] ?? "")} & ${formatMetricName(corr["variable2"] ?? "")}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        corr['description'] ?? '',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-
-            const SizedBox(height: 24),
-
-            // Trends
-            if (_analysis!['trends'] != null &&
-                (_analysis!['trends'] as List).isNotEmpty) ...[
-              Text(
-                'Trends',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black,
-                ),
-              ),
-              const SizedBox(height: 16),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: 0.85,
-                ),
-                itemCount: (_analysis!['trends'] as List).length,
-                itemBuilder: (context, index) {
-                  final trend = _analysis!['trends'][index];
-                  IconData icon = Icons.trending_flat;
-                  Color iconColor = Colors.grey;
-                  if (trend['direction'] == 'up') {
-                    icon = Icons.trending_up;
-                    iconColor = Colors.green;
-                  }
-                  if (trend['direction'] == 'down') {
-                    icon = Icons.trending_down;
-                    iconColor = Colors.red;
-                  }
-
-                  return Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: isDark ? Border.all(color: Colors.grey[800]!) : null,
-                      boxShadow: isDark ? [] : colors.ambientShadow,
-
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                formatMetricName(trend['metric'] ?? '').toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark
-                                      ? Colors.grey[500]
-                                      : Colors.grey[400],
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.grey[800] : Colors.grey[100],
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        analysisIcons[corr['var1_icon_key']] ?? '📊',
+                                        style: const TextStyle(fontSize: 16),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                      child: Icon(Icons.sync_alt, size: 16, color: Colors.grey[400]),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.grey[800] : Colors.grey[100],
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        analysisIcons[corr['var2_icon_key']] ?? '📊',
+                                        style: const TextStyle(fontSize: 16),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    strengthStr,
+                                    style: const TextStyle(
+                                      color: Colors.green,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '$var1 ↔ $var2',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : Colors.black,
                               ),
                             ),
-                            Icon(icon, color: iconColor, size: 20),
+                            if (desc.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                desc,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
-                        if (trend['percentage'] != null)
-                          Builder(
-                            builder: (context) {
-                              final text = trend['percentage'] as String;
-                              final parenIndex = text.indexOf('(');
-                              if (parenIndex == -1) {
-                                return Text(
-                                  text,
+                      );
+                    }).toList(),
+                  ],
+
+                  const SizedBox(height: 24),
+
+                  // Trends Section
+                  if (_analysis!['trends'] != null &&
+                      (_analysis!['trends'] as List).isNotEmpty) ...[
+                    Text(
+                      'Trends',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 0.85,
+                      ),
+                      itemCount: (_analysis!['trends'] as List).length,
+                      itemBuilder: (context, index) {
+                        final trend = _analysis!['trends'][index];
+                        IconData icon = Icons.trending_flat;
+                        Color iconColor = Colors.grey;
+                        if (trend['direction'] == 'up') {
+                          icon = Icons.trending_up;
+                          iconColor = Colors.green;
+                        }
+                        if (trend['direction'] == 'down') {
+                          icon = Icons.trending_down;
+                          iconColor = Colors.red;
+                        }
+
+                        return Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                            boxShadow: isDark ? [] : colors.ambientShadow,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      (trend['metric'] ?? '').toString().toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? Colors.grey[500] : Colors.grey[400],
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Icon(icon, color: iconColor, size: 20),
+                                ],
+                              ),
+                              if (trend['percentage'] != null)
+                                Text(
+                                  trend['percentage'].toString(),
                                   style: TextStyle(
-                                    fontSize: 24,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                     color: isDark ? Colors.white : Colors.black,
                                   ),
-                                );
-                              }
-                              final mainText = text.substring(0, parenIndex).trim();
-                              final subText = text.substring(parenIndex).trim();
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    mainText,
-                                    style: TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : Colors.black,
-                                    ),
+                                ),
+                              Flexible(
+                                child: Text(
+                                  trend['description'] ?? '',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                                   ),
-                                  Text(
-                                    subText,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              );
-                            }
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
-                        Flexible(
-                          child: Text(
-                            trend['description'] ?? '',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                            ),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-
-            const SizedBox(height: 48), // Bottom padding
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(top: 64),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.analytics,
-                      size: 64,
-                      color: isDark ? Colors.grey[800] : Colors.grey[300],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No data found in the selected time range.',
-                      style: TextStyle(
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Add some entries to your trackers to generate insights.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.grey[500] : Colors.grey[400],
-                      ),
+                        );
+                      },
                     ),
                   ],
-                ),
-              ),
+
+                  const SizedBox(height: 48), // Bottom padding
+                ],
+              ],
             ),
-        ],
+            if (widget.isDemoMode)
+              _buildDemoAnalyticsOverlay(colors, isDark),
+          ],
+        ),
       ),
-      if (widget.isDemoMode)
-        SpotlightChalkOverlay(
-          targetKey: _analysis == null ? _refreshBtnKey : null,
+    );
+  }
+
+  Widget _buildDemoAnalyticsOverlay(AppThemeColors colors, bool isDark) {
+    if (_analysis == null) {
+      if (_demoAnalyticsStep == 0) {
+        return SpotlightChalkOverlay(
+          targetKey: _timeRangeKey,
           spotlightRadius: 20.0,
           spotlightPadding: 6.0,
-          chalkColor: Colors.amberAccent,
-          title: 'Interactive AI Correlation Demo Tour',
-          description: _analysis == null
-              ? 'Step 1: Tap the REAL Refresh icon (🔄) highlighted in the top app bar to run the AI correlation analysis!'
-              : 'Step 2: AI Multi-Metric Correlation Report generated! Scroll down to inspect habit insights or close to complete.',
+          stepBadge: 'Step 1/3',
+          chalkColor: colors.primary,
+          bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+          bannerTextColor: colors.onSurface,
+          bannerPosition: SpotlightBannerPosition.bottom,
+          overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+          title: 'Date Period Selector',
+          description: 'Filter your habit entries across 7 Days, 30 Days, 90 Days, or All-Time. This allows AI to spot both short-term behavioral shifts and long-term habit patterns.',
+          actionWidget: ElevatedButton.icon(
+            onPressed: () => setState(() => _demoAnalyticsStep = 1),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: const Text('Next: Explore Generator ➔', style: TextStyle(fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(38),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
           onClose: () => Navigator.pop(context, true),
-          actionWidget: _analysis != null
-              ? ElevatedButton.icon(
-                  onPressed: () => Navigator.pop(context, true),
-                  icon: const Icon(Icons.check_circle_rounded, size: 18),
-                  label: const Text('Complete AI Guide & Return to Onboarding ➔', style: TextStyle(fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.purple[950],
-                    minimumSize: const Size.fromHeight(38),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                )
-              : null,
-        ),
-      ],
-    ),
-  ),
-);
+        );
+      } else {
+        return SpotlightChalkOverlay(
+          targetKey: _generateBtnKey,
+          spotlightRadius: 16.0,
+          spotlightPadding: 8.0,
+          stepBadge: 'Step 2/3',
+          chalkColor: Colors.amber,
+          bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+          bannerTextColor: colors.onSurface,
+          bannerPosition: SpotlightBannerPosition.top,
+          overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+          title: 'Generate AI Correlation Analysis',
+          description: 'Tap the "Generate Analysis" button below to run deep multi-metric correlation detection across your habit logs!',
+          onClose: () => Navigator.pop(context, true),
+        );
+      }
+    } else {
+      if (_demoAnalyticsStep == 2) {
+        return SpotlightChalkOverlay(
+          targetKey: _trendsSectionKey,
+          spotlightRadius: 20.0,
+          spotlightPadding: 8.0,
+          stepBadge: 'Step 3/4',
+          chalkColor: colors.primary,
+          bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+          bannerTextColor: colors.onSurface,
+          bannerPosition: SpotlightBannerPosition.bottom,
+          overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+          title: 'AI Insights & Deep Dive Summary',
+          description: 'AI highlights your top behavioral patterns, peak performance hours, and actionable habit stacking recommendations. Tap "Read Deep Dive" anytime for full reports!',
+          actionWidget: ElevatedButton.icon(
+            onPressed: () {
+              setState(() => _demoAnalyticsStep = 3);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (_scrollController.hasClients) {
+                  _scrollController.animateTo(
+                    380.0,
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOutCubic,
+                  );
+                }
+              });
+            },
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: const Text('Next: View Correlations ➔', style: TextStyle(fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(38),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          onClose: () => Navigator.pop(context, true),
+        );
+      } else {
+        return SpotlightChalkOverlay(
+          targetKey: _correlationsSectionKey,
+          spotlightRadius: 16.0,
+          spotlightPadding: 8.0,
+          stepBadge: 'Final Step',
+          chalkColor: Colors.purpleAccent,
+          bannerColor: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+          bannerTextColor: colors.onSurface,
+          bannerPosition: SpotlightBannerPosition.top,
+          overlayColor: isDark ? const Color(0x99000000) : Colors.black.withValues(alpha: 0.32),
+          title: 'Multi-Metric Correlation Matrix',
+          description: 'Inspect exact statistical strengths between different habits (e.g., Sleep Quality vs Workout Intensity) to optimize your daily routine!',
+          actionWidget: ElevatedButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.check_circle_rounded, size: 18),
+            label: const Text('Complete AI Guide & Return to Tour ➔', style: TextStyle(fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(38),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          onClose: () => Navigator.pop(context, true),
+        );
+      }
+    }
   }
 }

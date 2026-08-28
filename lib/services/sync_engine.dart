@@ -29,15 +29,27 @@ class SyncEngine {
       // 1. Upload Categories first to prevent FK constraint violations in trackers
       await _pushCategories(userId);
 
-      // 2. Upload Trackers & Entries
+      // 2. Upload Trackers
       final localTrackers = await _localDb.getTrackers();
       for (var tracker in localTrackers) {
         await _supabase.from('trackers').upsert(tracker.toCloudMap(userId));
+      }
 
+      // 3. Upload Tracker Goals
+      await _pushGoals(userId);
+
+      // 4. Upload Tracker Achievements
+      await _pushAchievements(userId);
+
+      // 5. Upload ALL Entries for all trackers
+      for (var tracker in localTrackers) {
         final localEntries = await _localDb.getEntries(tracker.id);
         if (localEntries.isNotEmpty) {
-          final logsToInsert = localEntries.map((e) => e.toCloudMap()).toList();
-          await _supabase.from('entries').upsert(logsToInsert);
+          // Batch in chunks of 50 to avoid payload limits
+          for (var i = 0; i < localEntries.length; i += 50) {
+            final chunk = localEntries.skip(i).take(50).map((e) => e.toCloudMap()).toList();
+            await _supabase.from('entries').upsert(chunk);
+          }
         }
       }
 
@@ -69,6 +81,8 @@ class SyncEngine {
       final deletedTrackers = await _localDb.getDeletedTrackers();
       for (var trackerId in deletedTrackers) {
         await _supabase.from('entries').delete().eq('tracker_id', trackerId);
+        await _supabase.from('tracker_goals').delete().eq('tracker_id', trackerId);
+        await _supabase.from('tracker_achievements').delete().eq('tracker_id', trackerId);
         await _supabase.from('trackers').delete().eq('id', trackerId).eq('user_id', userId);
         await _localDb.permanentlyDeleteTracker(trackerId);
       }
@@ -94,16 +108,22 @@ class SyncEngine {
     try {
       developer.log('SYNC: Starting Cloud -> Local merge sync...', name: 'SyncEngine');
 
-      // 1. PULL PROFILES FIRST (The ultimate parent)
+      // 1. PULL PROFILES FIRST
       await _pullProfiles(); 
       
-      // 2. PULL CATEGORIES SECOND (Must exist before trackers)
+      // 2. PULL CATEGORIES SECOND
       await _pullCategories(userId);
       
-      // 3. PULL TRACKERS THIRD (Now they can safely link to their categories)
+      // 3. PULL TRACKERS THIRD
       await _pullTrackers();
+
+      // 4. PULL TRACKER GOALS FOURTH
+      await _pullGoals(userId);
+
+      // 5. PULL ACHIEVEMENTS FIFTH
+      await _pullAchievements(userId);
       
-      // 4. PULL ENTRIES LAST (Must link to trackers)
+      // 6. PULL ALL HISTORICAL ENTRIES LAST
       await _pullEntries();
 
       developer.log('SYNC: Merge sync complete.', name: 'SyncEngine');
@@ -121,9 +141,10 @@ class SyncEngine {
     try {
       developer.log('SYNC: Starting Local -> Cloud push...', name: 'SyncEngine');
       
-      // The exact same order applies when pushing UP to the cloud!
       await _pushCategories(userId);
       await _pushTrackers(userId);
+      await _pushGoals(userId);
+      await _pushAchievements(userId);
       await _pushEntries(userId);
       
       developer.log('SYNC: Local to Cloud push complete.', name: 'SyncEngine');
@@ -150,7 +171,7 @@ class SyncEngine {
          } catch(_) {}
       }
     } catch (e) {
-      developer.log('SYNC WARNING: Could not pull categories (may not exist in schema).', name: 'SyncEngine');
+      developer.log('SYNC WARNING: Could not pull categories: $e', name: 'SyncEngine');
     }
   }
 
@@ -158,6 +179,39 @@ class SyncEngine {
     final cloudTrackers = await _cloudDb.getTrackers();
     for (var tracker in cloudTrackers) {
       await _localDb.syncTracker(tracker);
+    }
+  }
+
+  Future<void> _pullGoals(String userId) async {
+    try {
+      final response = await _supabase
+          .from('tracker_goals')
+          .select()
+          .or('is_deleted.eq.false,is_deleted.is.null');
+      for (var row in response) {
+        try {
+          final goal = TrackerGoal.fromCloudMap(row);
+          await _localDb.syncGoal(goal);
+        } catch (_) {}
+      }
+    } catch (e) {
+      developer.log('SYNC WARNING: Could not pull goals: $e', name: 'SyncEngine');
+    }
+  }
+
+  Future<void> _pullAchievements(String userId) async {
+    try {
+      final response = await _supabase
+          .from('tracker_achievements')
+          .select();
+      for (var row in response) {
+        try {
+          final ach = TrackerAchievement.fromMap(row);
+          await _localDb.syncAchievement(ach);
+        } catch (_) {}
+      }
+    } catch (e) {
+      developer.log('SYNC WARNING: Could not pull achievements: $e', name: 'SyncEngine');
     }
   }
 
@@ -202,13 +256,46 @@ class SyncEngine {
     }
   }
 
+  Future<void> _pushGoals(String userId) async {
+    try {
+      final localTrackers = await _localDb.getTrackers();
+      for (var tracker in localTrackers) {
+        for (var goal in tracker.activeGoals) {
+          try {
+            await _supabase.from('tracker_goals').upsert(goal.toCloudMap(userId));
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      developer.log('SYNC WARNING: Could not push goals: $e', name: 'SyncEngine');
+    }
+  }
+
+  Future<void> _pushAchievements(String userId) async {
+    try {
+      final localTrackers = await _localDb.getTrackers();
+      for (var tracker in localTrackers) {
+        final achievements = await _localDb.getTrackerAchievements(tracker.id);
+        for (var ach in achievements) {
+          try {
+            await _supabase.from('tracker_achievements').upsert(ach.toMap()..['user_id'] = userId);
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      developer.log('SYNC WARNING: Could not push achievements: $e', name: 'SyncEngine');
+    }
+  }
+
   Future<void> _pushEntries(String userId) async {
     final localTrackers = await _localDb.getTrackers();
     for (var tracker in localTrackers) {
       final localEntries = await _localDb.getEntries(tracker.id);
       if (localEntries.isNotEmpty) {
-        final logsToInsert = localEntries.map((e) => e.toCloudMap()).toList();
-        await _supabase.from('entries').upsert(logsToInsert);
+        for (var i = 0; i < localEntries.length; i += 50) {
+          final chunk = localEntries.skip(i).take(50).map((e) => e.toCloudMap()).toList();
+          await _supabase.from('entries').upsert(chunk);
+        }
       }
     }
   }

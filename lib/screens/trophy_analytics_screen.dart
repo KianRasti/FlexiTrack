@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
@@ -94,11 +95,11 @@ class TrophyAnalyticsScreen extends StatelessWidget {
     final totalActiveGoalsCount = activeTrackers.fold(0, (sum, t) => sum + t.activeGoals.length);
     final achievements = appState.activeQuestsAchievements;
 
-    final int achievedTrophies = achievements
-        .where((a) => a.isUnlocked)
-        .fold(0, (sum, a) => sum + a.trophyReward);
-    final int totalTrophies = achievements
-        .fold(0, (sum, a) => sum + a.trophyReward);
+    final int achievedTrophies = appState.userTrophies;
+    final int totalTrophies = math.max(
+      achievedTrophies,
+      achievements.fold(0, (sum, a) => sum + a.trophyReward) + (appState.totalActiveLoggedDays ~/ 7),
+    );
 
     final double progressPercent = totalTrophies > 0 
         ? (achievedTrophies / totalTrophies).clamp(0.0, 1.0)

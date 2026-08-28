@@ -1,14 +1,15 @@
 # 🚀 FlexiTrack — AI-Powered Personal Data Tracker
 
-**FlexiTrack** (`v1.0.0+31`) is an all-in-one Flutter application that empowers users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI multi-variable correlation insights, a gamified Trophy Road and Quests reward system, an Avatar Studio with a 9-layer custom SVG depth engine, RevenueCat Pro subscriptions, Google Mobile Ads integration, and curated themes (including an animated Blossom Pink cherry blossom mode).
+**FlexiTrack** (`v1.0.0+32`) is an all-in-one Flutter application that empowers users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI multi-variable correlation insights, a gamified Trophy Road and Quests reward system, an Avatar Studio with a 9-layer custom SVG depth engine, RevenueCat Pro subscriptions, Google Mobile Ads integration, and curated themes (including an animated Blossom Pink cherry blossom mode).
 
 ---
 
 ## ✨ Key Features
 
 * 📊 **Custom Tracker Builder:** Create dynamic trackers with custom fields: Number Sliders, Checkboxes, Text, Durations, Ratings, and Dropdowns/Choice Chips with custom units and validation rules.
+* 🧭 **Interactive Guided Onboarding Tours:** Hand-crafted chalk spotlight overlays (`SpotlightChalkOverlay`) with dynamic top/bottom positioning, auto-scroll transitions, and live prompt typewriter animations that teach users how to build trackers and analyze multi-habit correlations.
 * 🤖 **AI Multi-Variable Correlation Engine:** Select multiple metrics across trackers to generate AI-driven Markdown insight reports powered by Gemini / OpenAI via Supabase Edge Functions.
-* 🏆 **Gamification, Quests & Trophy Road:** Earn Coins and Trophies by logging entries and completing target goals (`TrackerGoal`). Progress along the visual Galaxy / Blossom Quest Trophy Road (`GalaxyQuestView`) with real-time in-app quest progress notifications and confetti celebrations.
+* 🏆 **Gamification, Quests & Trophy Road:** Earn Trophies by logging daily entries and configuring goals (`TrackerGoal`). Goals spanning 7+ days unlock Bronze, Silver & Gold Trophy milestones! Progress along the visual Galaxy / Blossom Quest Trophy Road (`GalaxyQuestView`) with real-time in-app quest progress notifications and confetti celebrations.
 * 🎨 **Avatar Studio & 9-Layer Custom Depth Engine:** Customize your avatar with DiceBear Avataaars base and custom 280×280 SVG shop items layered in priority order (`CustomAvatarRenderer`). Instant local caching via `SharedPreferences` and cloud profile persistence.
 * 🔄 **Hybrid Database & Cloud Sync:** Seamless offline-first operation using SQLite (`sqflite`). Automatic background bi-directional synchronization with Supabase upon sign-in or Pro upgrade.
 * 💰 **Monetization Architecture:** 

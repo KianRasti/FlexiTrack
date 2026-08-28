@@ -180,6 +180,21 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       createdAt: DateTime.now(),
     );
 
+    final achId = uuid.v4();
+    final creationAch = TrackerAchievement(
+      id: achId,
+      trackerId: tracker.id,
+      userId: userId ?? 'local_user',
+      title: 'Tracker Architect',
+      description: 'Create a new tracker for customized logs',
+      coinReward: 0,
+      trophyReward: 1,
+      conditionType: 'creation',
+      targetValue: 1.0,
+      isUnlocked: true,
+      unlockedAt: DateTime.now(),
+    );
+
     if (userId != null) {
       if (categoryId != null && RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(categoryId)) {
         final localCat = await LocalDatabaseService.instance.getCategory(categoryId);
@@ -188,9 +203,27 @@ class SupabaseDatabaseService implements BaseDatabaseService {
         }
       }
       await _client.from('trackers').insert(tracker.toCloudMap(userId));
+      try {
+        await _client.from('tracker_achievements').insert({
+          'id': achId,
+          'tracker_id': tracker.id,
+          'user_id': userId,
+          'title': 'Tracker Architect',
+          'description': 'Create a new tracker for customized logs',
+          'coin_reward': 0,
+          'trophy_reward': 1,
+          'condition_type': 'creation',
+          'target_value': 1.0,
+          'is_unlocked': true,
+          'unlocked_at': DateTime.now().toIso8601String(),
+        });
+      } catch (e) {
+        developer.log('Error saving creation achievement: $e', name: 'Supabase');
+      }
     }
     
     await LocalDatabaseService.instance.syncTracker(tracker);
+    await LocalDatabaseService.instance.syncAchievement(creationAch);
     
     return tracker;
   }
@@ -308,13 +341,15 @@ class SupabaseDatabaseService implements BaseDatabaseService {
     final userId = _userId;
     if (userId == null) return [];
     try {
-      final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
+      final trackersRes = await _client.from('trackers').select('id').eq('user_id', userId);
+      final trackerIds = (trackersRes as List).map((e) => e['id']).toList();
+      if (trackerIds.isEmpty) return [];
+
       final response = await _client
           .from('entries')
           .select()
-          .inFilter('tracker_id', (await _client.from('trackers').select('id').eq('user_id', userId)).map((e) => e['id']).toList())
-          .eq('is_deleted', false)
-          .gte('created_at', sevenDaysAgo.toIso8601String())
+          .inFilter('tracker_id', trackerIds)
+          .or('is_deleted.eq.false,is_deleted.is.null')
           .order('created_at', ascending: false);
       return (response as List)
           .map((json) => Entry.fromCloudMap(json))
@@ -551,12 +586,34 @@ class SupabaseDatabaseService implements BaseDatabaseService {
       }
     } catch (_) {}
 
+    final conditionSuffix = targetFieldId ?? 'consistency';
     try {
-      await _client.from('trackers').update({
-        'end_goal': null,
-        'target_field_id': null,
-        'final_time_days': null,
-      }).eq('id', trackerId).eq('user_id', userId);
+      await _client.from('tracker_achievements')
+          .delete()
+          .eq('tracker_id', trackerId)
+          .like('condition_type', '%_$conditionSuffix');
+    } catch (_) {}
+
+    try {
+      final remaining = await LocalDatabaseService.instance.getTracker(trackerId);
+      if (remaining != null && remaining.activeGoals.isNotEmpty) {
+        final nextGoal = remaining.activeGoals.first;
+        await _client.from('trackers').update({
+          'end_goal': nextGoal.endGoal,
+          'start_goal': nextGoal.startGoal,
+          'target_field_id': nextGoal.targetFieldId,
+          'goal_mode': nextGoal.goalMode,
+          'activity_type': nextGoal.activityType,
+          'final_time_days': nextGoal.finalTimeDays,
+        }).eq('id', trackerId).eq('user_id', userId);
+      } else {
+        await _client.from('trackers').update({
+          'end_goal': null,
+          'start_goal': null,
+          'target_field_id': null,
+          'final_time_days': null,
+        }).eq('id', trackerId).eq('user_id', userId);
+      }
     } catch (_) {}
   }
 

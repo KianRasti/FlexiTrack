@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../providers/app_state.dart';
 import '../services/database_service.dart';
+import '../services/local_database_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
 import '../widgets/goal_configure_sheet.dart';
@@ -38,6 +39,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   final Map<String, dynamic> _formData = {};
   DateTime _entryDate = DateTime.now(); // Custom entry date
   int _tourStep = 1;
+  bool _goalsExpanded = true;
 
   // For charts
   String _chartType = 'line';
@@ -170,21 +172,38 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   Future<void> _fetchData() async {
     final appState = Provider.of<AppState>(context, listen: false);
     
-    final refreshedTracker = await DatabaseService.instance.getTracker(_tracker.id);
-    if (refreshedTracker != null) {
-      _tracker = refreshedTracker;
+    final localTracker = await LocalDatabaseService.instance.getTracker(_tracker.id);
+    if (localTracker != null) {
+      _tracker = localTracker;
     } else {
-      final idx = appState.trackers.indexWhere((t) => t.id == _tracker.id);
-      if (idx != -1) {
-        _tracker = appState.trackers[idx];
+      final refreshedTracker = await DatabaseService.instance.getTracker(_tracker.id);
+      if (refreshedTracker != null) {
+        _tracker = refreshedTracker;
+      } else {
+        final idx = appState.trackers.indexWhere((t) => t.id == _tracker.id);
+        if (idx != -1) {
+          _tracker = appState.trackers[idx];
+        }
       }
     }
 
     final allEntries = await appState.getEntries(_tracker.id);
 
-    setState(() {
-      _entries = (allEntries as List).cast<Entry>();
-      _loading = false;
+    final plottableFields = _tracker.fields
+        .where((f) =>
+            f.type == TrackerFieldType.number ||
+            f.type == TrackerFieldType.slider ||
+            f.type == TrackerFieldType.duration)
+        .toList();
+
+    if (mounted) {
+      setState(() {
+        _entries = (allEntries as List).cast<Entry>();
+        _loading = false;
+        if (_selectedChartFields.isEmpty && plottableFields.isNotEmpty) {
+          _selectedChartFields = [plottableFields.first.id];
+        }
+      });
 
       // Load Chart Preferences
       appState.getChartType(_tracker.id).then((value) {
@@ -193,18 +212,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
       appState.getChartGrouping(_tracker.id).then((value) {
         if (mounted) setState(() => _chartGrouping = value);
       });
-
-      final plottableFields = _tracker.fields
-          .where((f) =>
-              f.type == TrackerFieldType.number ||
-              f.type == TrackerFieldType.slider ||
-              f.type == TrackerFieldType.duration)
-          .toList();
-
-      if (_selectedChartFields.isEmpty && plottableFields.isNotEmpty) {
-        _selectedChartFields = [plottableFields.first.id];
-      }
-    });
+    }
 
     await _checkNotificationOnboarding();
   }
@@ -502,8 +510,8 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         });
         final isBlossom = appState.activeTheme == 'blossom';
         final questMsg = isBlossom
-            ? '🦋 Blossom Quest Advanced! Flower 1/7 bloomed! (Streak: 1 Day Active)'
-            : '🚀 Quest Progress Advanced! Planet 1/7 unlocked! (Streak: 1 Day Active)';
+            ? '🌸 Blossom Quest Advanced! Flower 1/7 Bloomed! (1 Active Day)'
+            : '🚀 Galaxy Quest Advanced! Planet 1/7 Unlocked! (1 Active Day)';
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -550,11 +558,12 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         if (lastNotified != todayStr) {
           await prefs.setString('last_quest_notified_date', todayStr);
           final isBlossom = appState.activeTheme == 'blossom';
-          final streak = appState.dailyStreak;
-          final daysInLevel = streak == 0 ? 1 : ((streak - 1) % 7) + 1;
+          final totalDays = appState.totalActiveLoggedDays;
+          final stage = totalDays == 0 ? 1 : ((totalDays - 1) ~/ 7) + 1;
+          final daysInStage = totalDays == 0 ? 0 : ((totalDays - 1) % 7) + 1;
           final questMsg = isBlossom
-              ? '🦋 Blossom Quest Advanced! Flower $daysInLevel/7 bloomed! (Streak: $streak Days)'
-              : '🚀 Quest Progress Advanced! Planet $daysInLevel/7 unlocked! (Streak: $streak Days)';
+              ? '🌸 Blossom Quest • Stage $stage: Flower $daysInStage/7 Bloomed! ($totalDays Active Days)'
+              : '🚀 Galaxy Quest • Stage $stage: Planet $daysInStage/7 Unlocked! ($totalDays Active Days)';
 
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -2112,157 +2121,183 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '🎯 ACTIVE GOALS (${activeGoals.length})',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: colors.primary,
-                letterSpacing: 1.1,
-              ),
+        InkWell(
+          onTap: () => setState(() => _goalsExpanded = !_goalsExpanded),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4.0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '🎯 ACTIVE GOALS (${activeGoals.length})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: colors.primary,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      _goalsExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                      color: colors.primary,
+                      size: 20,
+                    ),
+                  ],
+                ),
+                TextButton.icon(
+                  onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
+                  icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                  label: const Text('Add Goal', style: TextStyle(fontSize: 12)),
+                ),
+              ],
             ),
-            TextButton.icon(
-              onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
-              icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
-              label: const Text('Add Goal', style: TextStyle(fontSize: 12)),
-            ),
-          ],
+          ),
         ),
         const SizedBox(height: 8),
-        ...activeGoals.map((goal) {
-          return FutureBuilder<QuestProgressInfo>(
-            future: Provider.of<AppState>(context, listen: false).getQuestProgressInfo(goal),
-            builder: (context, snapshot) {
-              final info = snapshot.data;
-              final progress = info?.progressRatio ?? 0.0;
-              final percent = (progress * 100).toStringAsFixed(0);
-              final progressLabel = info?.currentValueLabel ?? 'Loading progress...';
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 250),
+          crossFadeState: _goalsExpanded ? CrossFadeState.showFirst : CrossFadeState.showSecond,
+          firstChild: Column(
+            children: activeGoals.map((goal) {
+              return FutureBuilder<QuestProgressInfo>(
+                future: Provider.of<AppState>(context, listen: false).getQuestProgressInfo(goal),
+                builder: (context, snapshot) {
+                  final info = snapshot.data;
+                  final progress = info?.progressRatio ?? 0.0;
+                  final percent = (progress * 100).toStringAsFixed(0);
+                  final progressLabel = info?.currentValueLabel ?? 'Loading progress...';
 
-              String targetLabel = 'Logging Consistency';
-              if (goal.targetFieldId != null) {
-                try {
-                  final field = _tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
-                  targetLabel = field.label;
-                } catch (_) {}
-              }
+                  String targetLabel = 'Logging Consistency';
+                  if (goal.targetFieldId != null) {
+                    try {
+                      final field = _tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
+                      targetLabel = field.label;
+                    } catch (_) {}
+                  }
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
-                    width: 1,
-                  ),
-                  boxShadow: isDark ? [] : colors.ambientShadow,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
+                        width: 1,
+                      ),
+                      boxShadow: isDark ? [] : colors.ambientShadow,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        _getGoalTierNameForGoal(goal),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
                                   Text(
-                                    _getGoalTierNameForGoal(goal),
+                                    targetLabel,
                                     style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      color: isDark ? Colors.white : Colors.black87,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                targetLabel,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: isDark ? Colors.white : Colors.black87,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => _showTrophiesBottomSheet(context, colors, isDark),
-                          icon: const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 20),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Progress: $percent%',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                        Text(
-                          progressLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 8,
-                        backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.local_fire_department_rounded, color: Colors.orange, size: 16),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Streak: ${_tracker.currentStreak}d',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                            ),
+                            IconButton(
+                              onPressed: () => _showTrophiesBottomSheet(context, colors, isDark),
+                              icon: const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 20),
                             ),
                           ],
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                          onPressed: () async {
-                            final appState = Provider.of<AppState>(context, listen: false);
-                            await appState.deleteTrackerGoal(_tracker.id, goal.targetFieldId);
-                            await _fetchData();
-                          },
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Progress: $percent%',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                              ),
+                            ),
+                            Text(
+                              progressLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 8,
+                            backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
+                            valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.local_fire_department_rounded, color: Colors.orange, size: 16),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Streak: ${_tracker.currentStreak}d',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                              tooltip: 'Delete goal',
+                              onPressed: () async {
+                                final appState = Provider.of<AppState>(context, listen: false);
+                                await appState.deleteTrackerGoal(_tracker.id, goal.targetFieldId);
+                                await _fetchData();
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  );
+                },
               );
-            },
-          );
-        }),
+            }).toList(),
+          ),
+          secondChild: const SizedBox.shrink(),
+        ),
       ],
     );
   }
@@ -2327,8 +2362,8 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     }
   }
 
-  void _showConfigureGoalSheet(BuildContext context, AppThemeColors colors, bool isDark) {
-    showModalBottomSheet(
+  void _showConfigureGoalSheet(BuildContext context, AppThemeColors colors, bool isDark) async {
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -2368,6 +2403,9 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         );
       },
     );
+    if (mounted) {
+      await _fetchData();
+    }
   }
 
   void _showTrophiesBottomSheet(BuildContext context, AppThemeColors colors, bool isDark) {
@@ -2589,25 +2627,14 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
 
                     Row(
                       children: [
-                        const Icon(Icons.monetization_on, color: Colors.amber, size: 14),
-                        const SizedBox(width: 4),
+                        const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 16),
+                        const SizedBox(width: 6),
                         Text(
-                          '+${ach.coinReward}',
+                          '+${ach.trophyReward} ${ach.trophyReward == 1 ? "Trophy" : "Trophies"}',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[300] : Colors.grey[700],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        const Icon(Icons.military_tech_rounded, color: Colors.orange, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          '+${ach.trophyReward} Trophies',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.grey[300] : Colors.grey[700],
+                            color: isDark ? Colors.amber[300] : Colors.amber[800],
                           ),
                         ),
                       ],
@@ -2673,22 +2700,18 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                           const SizedBox(height: 6),
                           Row(
                             children: [
-                              const Icon(Icons.monetization_on, color: Colors.amber, size: 12),
-                              const SizedBox(width: 4),
-                              Text('+${ach.coinReward}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                              const SizedBox(width: 12),
-                              Icon(
-                                ach.trophyReward > 0 ? Icons.military_tech_rounded : Icons.info_outline_rounded,
-                                color: ach.trophyReward > 0 ? Colors.orange : Colors.grey,
-                                size: 12,
+                              const Icon(
+                                Icons.military_tech_rounded,
+                                color: Colors.amber,
+                                size: 14,
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                ach.trophyReward > 0 ? '+${ach.trophyReward} Trophies' : 'Casual Goal (0 Trophies)',
-                                style: TextStyle(
-                                  fontSize: 11,
+                                '+${ach.trophyReward} ${ach.trophyReward == 1 ? "Trophy" : "Trophies"} 🏆',
+                                style: const TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: ach.trophyReward > 0 ? null : Colors.grey,
+                                  color: Colors.amber,
                                 ),
                               ),
                             ],

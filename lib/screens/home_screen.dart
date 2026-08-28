@@ -22,8 +22,9 @@ import '../services/ad_service.dart';
 import 'dart:developer' as developer;
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
-import '../widgets/app_scrollable_container.dart';
 import '../widgets/custom_avatar_renderer.dart';
+import '../widgets/home_gestures_guide_overlay.dart';
+import '../widgets/app_scrollable_container.dart';
 
 class HomeScreen extends StatefulWidget {
   final GlobalKey? summaryCardKey;
@@ -68,10 +69,20 @@ class _HomeScreenState extends State<HomeScreen> {
     HapticFeedback.heavyImpact();
   }
 
+  bool _showGuideOverlay = false;
+
   @override
   void initState() {
     super.initState();
     _confettiController = ConfettiController(duration: const Duration(seconds: 3));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkGuidePrompt());
+  }
+
+  Future<void> _checkGuidePrompt() async {
+    final should = await HomeGesturesGuideOverlay.shouldShow();
+    if (should && mounted) {
+      setState(() => _showGuideOverlay = true);
+    }
   }
 
   @override
@@ -305,12 +316,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: _TrophyCounterWidget(trophies: appState.userTrophies),
                           ),
                           const SizedBox(width: 8),
-                          if (widget.onStartShowcase != null)
-                            IconButton(
-                              icon: const Icon(Icons.help_outline),
-                              tooltip: 'App Tour Guide',
-                              onPressed: widget.onStartShowcase,
-                            ),
+                          IconButton(
+                            icon: const Icon(Icons.help_outline),
+                            tooltip: 'App Tour Guide',
+                            onPressed: () {
+                              setState(() => _showGuideOverlay = true);
+                              if (widget.onStartShowcase != null) {
+                                widget.onStartShowcase!();
+                              }
+                            },
+                          ),
                           IconButton(
                             icon: Icon(_isSearching ? Icons.close : Icons.search),
                             onPressed: () {
@@ -599,7 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     ),
-    Align(
+          Align(
             alignment: Alignment.topCenter,
             child: ConfettiWidget(
               confettiController: _confettiController,
@@ -615,6 +630,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+          if (_showGuideOverlay)
+            HomeGesturesGuideOverlay(
+              onDismiss: () => setState(() => _showGuideOverlay = false),
+            ),
         ],
       ),
     );
@@ -685,7 +704,7 @@ class SwipeableTrackerCard extends StatelessWidget {
             },
             backgroundColor: Colors.blue,
             foregroundColor: Colors.white,
-            icon: tracker.pinned ? Icons.push_pin_outlined : Icons.push_pin,
+            icon: tracker.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
             label: tracker.pinned ? 'Unpin' : 'Pin',
           ),
           SlidableAction(
@@ -730,7 +749,7 @@ class SwipeableTrackerCard extends StatelessWidget {
             },
             backgroundColor: Colors.amber,
             foregroundColor: Colors.white,
-            icon: Icons.copy,
+            icon: Icons.copy_rounded,
             label: 'Copy',
           ),
         ],
@@ -750,7 +769,7 @@ class SwipeableTrackerCard extends StatelessWidget {
             },
             backgroundColor: Colors.purple,
             foregroundColor: Colors.white,
-            icon: Icons.edit,
+            icon: Icons.edit_rounded,
             label: 'Edit',
           ),
           SlidableAction(
@@ -785,7 +804,7 @@ class SwipeableTrackerCard extends StatelessWidget {
             },
             backgroundColor: Colors.red,
             foregroundColor: Colors.white,
-            icon: Icons.delete,
+            icon: Icons.delete_outline_rounded,
             label: 'Delete',
           ),
         ],
@@ -1003,7 +1022,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'ENTRIES (7D)',
+                        'TOTAL ENTRIES',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
@@ -1012,7 +1031,7 @@ class SwipeableTrackerCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '${recentEntries.length}',
+                        '${math.max(tracker.totalLogs, recentEntries.length)}',
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -1029,37 +1048,32 @@ class SwipeableTrackerCard extends StatelessWidget {
                       children: last7Days.map((date) {
                         final count = recentEntries
                             .where(
-                              (e) => e.createdAt.toIso8601String().startsWith(
+                              (e) => e.effectiveInputDate.toIso8601String().startsWith(
                                 date,
                               ),
                             )
                             .length;
-                        final maxCount = appState.recentEntries.isEmpty
-                            ? 1
-                            : [
-                                    ...last7Days.map(
-                                      (d) => recentEntries
-                                          .where(
-                                            (e) => e.createdAt
-                                                .toIso8601String()
-                                                .startsWith(d),
-                                          )
-                                          .length,
-                                    ),
-                                  ]
-                                  .reduce((a, b) => a > b ? a : b)
-                                  .clamp(1, double.infinity)
-                                  .toInt();
+                        final maxCount = [
+                          ...last7Days.map(
+                            (d) => recentEntries
+                                .where(
+                                  (e) => e.effectiveInputDate
+                                      .toIso8601String()
+                                      .startsWith(d),
+                                )
+                                .length,
+                          ),
+                        ].reduce((a, b) => a > b ? a : b).clamp(1, double.infinity).toInt();
                         final isToday = date == last7Days.last;
                         return Container(
                           width: 10,
-                          height: 32 * (count / maxCount).clamp(0.1, 1.0),
+                          height: 32 * (count / maxCount).clamp(0.12, 1.0),
                           decoration: BoxDecoration(
                             color: isToday
-                                ? colors.primary.withValues(alpha: 0.8)
-                                : (isDark
-                                      ? Colors.grey[800]
-                                      : Colors.grey[300]),
+                                ? colors.primary.withValues(alpha: 0.85)
+                                : (count > 0 
+                                    ? colors.primary.withValues(alpha: 0.45)
+                                    : (isDark ? Colors.grey[800] : Colors.grey[300])),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         );

@@ -113,7 +113,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     icon: Icons.build_circle_rounded,
                     iconColor: Colors.purple,
                     title: 'Interactive Tracker Builder',
-                    description: 'Build custom trackers with sliders, checkboxes, ratings, or durations. Try creating a sample tracker schema in the real app view right now!',
+                    description: 'Build custom trackers with sliders, checkboxes, ratings, or durations. Experience the seamless creation process right now!',
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -125,11 +125,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.bolt_rounded, color: Colors.amber),
+                              const Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
                               const SizedBox(width: 8),
                               const Expanded(
                                 child: Text(
-                                  'Real App Creation Overlay Sequence',
+                                  'Step-by-Step Tracker Creation Tour',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                 ),
                               ),
@@ -152,7 +152,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               }
                             },
                             icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-                            label: const Text('⚡ Launch Real App Builder Flow', style: TextStyle(fontWeight: FontWeight.bold)),
+                            label: const Text('⚡ Try Interactive Tracker Builder', style: TextStyle(fontWeight: FontWeight.bold)),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: colors.primary,
                               foregroundColor: Colors.white,
@@ -169,7 +169,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     icon: Icons.edit_calendar_rounded,
                     iconColor: Colors.blue,
                     title: 'Log Tracking & Goal Milestones',
-                    description: 'Learn how daily logging fuels your progress and unlocks bonus coin jackpots:',
+                    description: 'Learn how daily logging fuels your progress and unlocks milestone rewards:',
                     child: Column(
                       children: [
                         _buildFeatureRow(Icons.push_pin_rounded, Colors.amber, 'Pinned Priority Trackers', 'Pin your most active trackers to keep them right at the top of your home screen for quick access!'),
@@ -186,7 +186,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     icon: Icons.psychology_rounded,
                     iconColor: Colors.purpleAccent,
                     title: 'AI Correlation Analytics',
-                    description: 'Discover how different habits impact your performance over time. Try running a correlation analysis in the real app view:',
+                    description: 'Discover how different habits impact your performance over time. Explore how multi-metric correlation works:',
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -198,11 +198,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.auto_awesome, color: Colors.purpleAccent),
+                              const Icon(Icons.psychology_rounded, color: Colors.purpleAccent, size: 18),
                               const SizedBox(width: 8),
                               const Expanded(
                                 child: Text(
-                                  'Real App Analytics Flow',
+                                  'Intelligent Habit Correlation Tour',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                 ),
                               ),
@@ -225,7 +225,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               }
                             },
                             icon: const Icon(Icons.analytics_rounded, size: 18),
-                            label: const Text('⚡ Launch Real AI Correlation Flow', style: TextStyle(fontWeight: FontWeight.bold)),
+                            label: const Text('⚡ Explore AI Correlation Insights', style: TextStyle(fontWeight: FontWeight.bold)),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.purple[700],
                               foregroundColor: Colors.white,

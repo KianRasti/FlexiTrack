@@ -168,7 +168,7 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Active Progress: $streakDays Days Logged 🔥',
+                'Active Progress: $streakDays Cumulative Days Logged ✨',
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.grey),
               ),
               const SizedBox(height: 16),
@@ -184,7 +184,7 @@ class _HomeSummaryCardState extends State<HomeSummaryCard> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(milestoneTitle, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        Text('$daysInCurrentLevel / 7 Days', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
+                        Text('$daysInCurrentLevel / 7 Days (+1 🏆)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.amber)),
                       ],
                     ),
                     const SizedBox(height: 8),

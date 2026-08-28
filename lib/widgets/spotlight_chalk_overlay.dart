@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+enum SpotlightBannerPosition { auto, top, bottom }
+
 class SpotlightChalkOverlay extends StatefulWidget {
   final GlobalKey? targetKey;
   final Rect? targetRect;
@@ -12,7 +14,12 @@ class SpotlightChalkOverlay extends StatefulWidget {
   final VoidCallback? onClose;
   final Color chalkColor;
   final Color overlayColor;
+  final Color? bannerColor;
+  final Color? bannerTextColor;
+  final IconData? bannerIcon;
+  final String? stepBadge;
   final Widget? actionWidget;
+  final SpotlightBannerPosition bannerPosition;
 
   const SpotlightChalkOverlay({
     Key? key,
@@ -24,8 +31,13 @@ class SpotlightChalkOverlay extends StatefulWidget {
     required this.description,
     this.onClose,
     this.chalkColor = Colors.amberAccent,
-    this.overlayColor = const Color(0x99000000),
+    this.overlayColor = const Color(0x66000000),
+    this.bannerColor,
+    this.bannerTextColor,
+    this.bannerIcon,
+    this.stepBadge,
     this.actionWidget,
+    this.bannerPosition = SpotlightBannerPosition.auto,
   }) : super(key: key);
 
   @override
@@ -93,15 +105,29 @@ class _SpotlightChalkOverlayState extends State<SpotlightChalkOverlay> {
         final localBannerPos = overlayBox.globalToLocal(globalBannerPos);
         final bannerSize = bannerBox.size;
 
-        start = Offset(
-          localBannerPos.dx + bannerSize.width - 36,
-          localBannerPos.dy + bannerSize.height - 2,
-        );
+        final isBannerAbove = (localBannerPos.dy + (bannerSize.height / 2)) < computedRect.center.dy;
 
-        end = Offset(
-          computedRect.center.dx,
-          computedRect.top + 2,
-        );
+        if (isBannerAbove) {
+          // Banner is above target -> arrow goes down from bottom of banner to top of target
+          start = Offset(
+            localBannerPos.dx + bannerSize.width - 40,
+            localBannerPos.dy + bannerSize.height - 2,
+          );
+          end = Offset(
+            computedRect.center.dx,
+            computedRect.top + 2,
+          );
+        } else {
+          // Banner is below target -> arrow goes up from top of banner to bottom of target
+          start = Offset(
+            localBannerPos.dx + bannerSize.width - 40,
+            localBannerPos.dy + 2,
+          );
+          end = Offset(
+            computedRect.center.dx,
+            computedRect.bottom - 2,
+          );
+        }
       }
     }
 
@@ -116,6 +142,24 @@ class _SpotlightChalkOverlayState extends State<SpotlightChalkOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final defaultBannerColor = widget.bannerColor ?? const Color(0xFF1E1E2C);
+    final textCol = widget.bannerTextColor ?? Colors.white;
+
+    final screenHeight = MediaQuery.of(context).size.height;
+    final bool placeAtBottom;
+    if (widget.bannerPosition == SpotlightBannerPosition.bottom) {
+      placeAtBottom = true;
+    } else if (widget.bannerPosition == SpotlightBannerPosition.top) {
+      placeAtBottom = false;
+    } else {
+      // Auto: if computed target is in upper 48% of screen, place banner at bottom
+      if (_computedTargetRect != null && _computedTargetRect!.top < (screenHeight * 0.48)) {
+        placeAtBottom = true;
+      } else {
+        placeAtBottom = false;
+      }
+    }
+
     return Stack(
       children: [
         // 1. Spotlight Cutout Backdrop & Chalk Pointer Arrow
@@ -135,31 +179,58 @@ class _SpotlightChalkOverlayState extends State<SpotlightChalkOverlay> {
           ),
         ),
 
-        // 2. Sleek Floating Banner Card with Instructions (NO temp button!)
+        // 2. Sleek Floating Banner Card with Instructions
         Positioned(
-          top: MediaQuery.of(context).padding.top + 10,
+          top: placeAtBottom ? null : (MediaQuery.of(context).padding.top + 10),
+          bottom: placeAtBottom ? (MediaQuery.of(context).padding.bottom + 16) : null,
           left: 16,
           right: 16,
           child: Material(
             key: _bannerKey,
-            elevation: 12,
-            borderRadius: BorderRadius.circular(18),
-            color: const Color(0xFFD35400),
+            elevation: 14,
+            borderRadius: BorderRadius.circular(20),
+            color: defaultBannerColor,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: widget.chalkColor.withValues(alpha: 0.35),
+                  width: 1.5,
+                ),
+              ),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.stars_rounded, color: Colors.white, size: 22),
+                      Icon(widget.bannerIcon ?? Icons.stars_rounded, color: widget.chalkColor, size: 22),
                       const SizedBox(width: 8),
+                      if (widget.stepBadge != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: widget.chalkColor.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            widget.stepBadge!,
+                            style: TextStyle(
+                              color: widget.chalkColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Text(
                           widget.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: textCol,
                             fontSize: 14.5,
                           ),
                         ),
@@ -167,22 +238,28 @@ class _SpotlightChalkOverlayState extends State<SpotlightChalkOverlay> {
                       if (widget.onClose != null)
                         GestureDetector(
                           onTap: widget.onClose,
-                          child: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: const BoxDecoration(
+                              color: Colors.black26,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(Icons.close_rounded, color: textCol.withValues(alpha: 0.8), size: 18),
+                          ),
                         ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Text(
                     widget.description,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
                       fontSize: 12.5,
+                      color: textCol.withValues(alpha: 0.9),
                       height: 1.35,
-                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   if (widget.actionWidget != null) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     widget.actionWidget!,
                   ],
                 ],
@@ -249,7 +326,7 @@ class _SpotlightChalkPainter extends CustomPainter {
         ..strokeWidth = 3.2
         ..strokeCap = StrokeCap.round;
 
-      // Draw starting chalk dot at bottom-right corner of Orange Banner Box
+      // Draw starting chalk dot
       canvas.drawCircle(arrowStart!, 4.5, Paint()..color = chalkColor);
 
       final path = Path();
@@ -261,7 +338,7 @@ class _SpotlightChalkPainter extends CustomPainter {
         final curveX = math.max(arrowStart!.dx, arrowEnd!.dx) + 45.0;
         controlPoint = Offset(
           curveX.clamp(0.0, size.width - 12.0),
-          arrowStart!.dy + (dyDistance * 0.45),
+          arrowStart!.dy + (arrowEnd!.dy > arrowStart!.dy ? (dyDistance * 0.45) : -(dyDistance * 0.45)),
         );
       } else {
         controlPoint = Offset(

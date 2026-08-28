@@ -258,7 +258,7 @@ class Tracker {
   });
 
   /// Returns true if this tracker has any active goals configured.
-  bool get hasGoal => activeGoals.isNotEmpty || endGoal != null;
+  bool get hasGoal => activeGoals.isNotEmpty;
 
   /// Reads from local SQLite map
   factory Tracker.fromMap(Map<String, dynamic> map) {
@@ -266,8 +266,8 @@ class Tracker {
         ? (map['active_goals'] as List).map((g) => TrackerGoal.fromMap(Map<String, dynamic>.from(g))).toList()
         : <TrackerGoal>[];
 
-    // Fallback: If no tracker_goals were attached, but the tracker row itself has a goal configured
-    if (parsedActiveGoals.isEmpty && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
+    // Fallback: ONLY if active_goals key was not provided at all, and legacy end_goal is present
+    if (!map.containsKey('active_goals') && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
       final trackerId = map['id']?.toString() ?? '';
       final double endVal = (map['end_goal'] as num).toDouble();
       final double startVal = map['start_goal'] != null ? (map['start_goal'] as num).toDouble() : 0.0;
@@ -556,8 +556,8 @@ class Tracker {
         ? (map['active_goals'] as List).map((g) => TrackerGoal.fromCloudMap(g)).toList()
         : <TrackerGoal>[];
 
-    // Fallback: If no active_goals array in cloud map, but end_goal is present on cloud tracker row
-    if (parsedActiveGoals.isEmpty && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
+    // Fallback: ONLY if active_goals array is absent in cloud map, and end_goal is present on cloud tracker row
+    if (!map.containsKey('active_goals') && map['end_goal'] != null && (map['end_goal'] as num) > 0) {
       final trackerId = (map['id'] ?? const Uuid().v4()).toString();
       final double endVal = (map['end_goal'] as num).toDouble();
       final double startVal = map['start_goal'] != null ? (map['start_goal'] as num).toDouble() : 0.0;
@@ -633,13 +633,17 @@ class Entry {
   final String trackerId;
   final Map<String, dynamic> values; 
   final DateTime createdAt;
+  final DateTime? systemCreatedAt;
 
   Entry({
     required this.id,
     required this.trackerId,
     required this.values,
     required this.createdAt,
+    this.systemCreatedAt,
   });
+
+  DateTime get effectiveInputDate => systemCreatedAt ?? createdAt;
 
   /// Reads from local SQLite map
   factory Entry.fromMap(Map<String, dynamic> map) {
@@ -653,11 +657,18 @@ class Entry {
       }
     } catch (_) {}
 
+    final rawSystemCreatedAt = map['system_created_at'];
+    DateTime? sysCreatedAt;
+    if (rawSystemCreatedAt != null) {
+      sysCreatedAt = DateTime.tryParse(rawSystemCreatedAt.toString());
+    }
+
     return Entry(
       id: map['id'],
       trackerId: map['tracker_id'],
       values: parsedValues,
       createdAt: DateTime.parse(map['created_at']),
+      systemCreatedAt: sysCreatedAt,
     );
   }
 
@@ -673,12 +684,19 @@ class Entry {
       }
     } catch (_) {}
 
+    final rawSystemCreatedAt = map['system_created_at'];
+    DateTime? sysCreatedAt;
+    if (rawSystemCreatedAt != null) {
+      sysCreatedAt = DateTime.tryParse(rawSystemCreatedAt.toString());
+    }
+
     return Entry(
       id: (map['id'] ?? const Uuid().v4()).toString(),
       trackerId: (map['tracker_id'] ?? '').toString(),
       values: parsedValues,
       createdAt: DateTime.parse(
           map['created_at'] ?? DateTime.now().toIso8601String()),
+      systemCreatedAt: sysCreatedAt,
     );
   }
 
@@ -689,12 +707,11 @@ class Entry {
       'tracker_id': trackerId,
       'data': jsonEncode(values),
       'created_at': createdAt.toIso8601String(),
+      'system_created_at': (systemCreatedAt ?? DateTime.now()).toIso8601String(),
     };
   }
 
   /// Maps to Supabase entries cloud columns.
-  /// Note: the entries table has no user_id column — ownership is established
-  /// via the tracker_id FK chain (tracker.user_id). Do not add user_id here.
   Map<String, dynamic> toCloudMap() {
     return {
       'id': id,

@@ -126,31 +126,12 @@ class AppState extends ChangeNotifier {
     }
     final tracker = trackers[parentIdx];
     final target = goal.endGoal;
-    
-    if (goal.targetFieldId == null || goal.goalMode == 'log_count') {
-      var entries = await getEntries(tracker.id);
-      entries = entries.where((e) => e.createdAt.isAfter(goal.goalSetAt) || e.createdAt.isAtSameMomentAs(goal.goalSetAt)).toList();
-      final current = goal.startGoal + entries.length;
-      final ratio = (current / target).clamp(0.0, 1.0);
-      return QuestProgressInfo(
-        progressRatio: ratio,
-        currentValueLabel: '${current.toInt()} / ${target.toInt()} logs',
-      );
-    }
-    var entries = await getEntries(tracker.id);
-    entries = entries.where((e) => e.createdAt.isAfter(goal.goalSetAt) || e.createdAt.isAtSameMomentAs(goal.goalSetAt)).toList();
-    
-    String label = '';
-    try {
-      final field = tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
-      label = field.label;
-    } catch (_) {
-      label = 'Metric';
-    }
-
     final double start = goal.startGoal;
     final double delta = (target - start).abs();
     final bool isLosing = target < start;
+
+    var entries = await getEntries(tracker.id);
+    entries = entries.where((e) => e.createdAt.isAfter(goal.goalSetAt)).toList();
 
     // Helper for formatting duration values (seconds) into human-readable strings
     String formatDurationValue(double secondsDouble) {
@@ -169,11 +150,24 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    if (goal.targetFieldId == null || goal.goalMode == 'log_count') {
+      final current = start + entries.length;
+      final ratio = delta == 0.0 ? 1.0 : ((current - start) / delta).clamp(0.0, 1.0);
+      return QuestProgressInfo(
+        progressRatio: ratio,
+        currentValueLabel: '${current.toInt()} / ${target.toInt()} logs',
+      );
+    }
+    
+    String label = '';
     bool isDuration = false;
     try {
       final field = tracker.fields.firstWhere((f) => f.id == goal.targetFieldId);
+      label = field.label;
       isDuration = field.type == TrackerFieldType.duration;
-    } catch (_) {}
+    } catch (_) {
+      label = 'Metric';
+    }
 
     if (goal.goalMode == 'accumulated_sum') {
       double sum = 0.0;
@@ -203,9 +197,9 @@ class AppState extends ChangeNotifier {
       );
     } else {
       // 'target_value' (Current / Peak target value)
-      final hasLog = entries.isNotEmpty && entries.first.values.containsKey(goal.targetFieldId);
-      final double latestVal = hasLog 
-          ? (double.tryParse(entries.first.values[goal.targetFieldId]?.toString() ?? '') ?? start)
+      final relevantEntries = entries.where((e) => e.values.containsKey(goal.targetFieldId)).toList();
+      final double latestVal = relevantEntries.isNotEmpty 
+          ? (double.tryParse(relevantEntries.first.values[goal.targetFieldId]?.toString() ?? '') ?? start)
           : start;
           
       double ratio = 0.0;
@@ -348,19 +342,15 @@ class AppState extends ChangeNotifier {
     return math.max(1, activeLoggedDays);
   }
 
-  /// Returns the total number of unique calendar days on which the user has logged input.
+  /// Returns the total number of unique calendar days on which the user has actually logged input.
   int get totalActiveLoggedDays {
     final Set<String> uniqueDays = {};
     for (final entry in recentEntries) {
-      final dt = entry.createdAt;
+      final dt = entry.effectiveInputDate;
       final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
       uniqueDays.add(key);
     }
-    int maxTrackerLogs = 0;
-    for (final t in trackers) {
-      maxTrackerLogs = math.max(maxTrackerLogs, t.totalLogs);
-    }
-    return math.max(uniqueDays.length, maxTrackerLogs);
+    return uniqueDays.length;
   }
 
   String getDisplayName() {
@@ -1337,9 +1327,6 @@ class AppState extends ChangeNotifier {
       
       // Append to the local list immediately for UI reactivity
       recentEntries.insert(0, entry);
-      if (recentEntries.length > 50) {
-        recentEntries = recentEntries.sublist(0, 50);
-      }
 
       // Evaluate achievements
       List<TrackerAchievement> newlyUnlocked = [];
