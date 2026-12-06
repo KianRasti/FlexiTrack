@@ -411,6 +411,9 @@ class SupabaseDatabaseService implements BaseDatabaseService {
   Future<List<TrackerAnalysis>> getOverallAnalyses() async => [];
 
   @override
+  Future<void> deleteOverallAnalysis(String id) async {}
+
+  @override
   Future<void> clearAllData() async {
     final userId = _userId;
     if (userId == null) return;
@@ -639,4 +642,7 @@ class SupabaseDatabaseService implements BaseDatabaseService {
 
   @override
   Future<int> getCalculatedTrophyCount() => LocalDatabaseService.instance.getCalculatedTrophyCount();
+
+  @override
+  Future<int> getTotalUniqueLoggedDays() => LocalDatabaseService.instance.getTotalUniqueLoggedDays();
 }

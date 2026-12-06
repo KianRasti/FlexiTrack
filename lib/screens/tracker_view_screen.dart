@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,10 +23,10 @@ class TrackerViewScreen extends StatefulWidget {
   final bool isDemoTour;
 
   const TrackerViewScreen({
-    Key? key,
+    super.key,
     required this.tracker,
     this.isDemoTour = false,
-  }) : super(key: key);
+  });
 
   @override
   State<TrackerViewScreen> createState() => _TrackerViewScreenState();
@@ -85,7 +86,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
         loadedColors[field.id] = Color(int.parse(savedHex.replaceFirst('#', 'ff'), radix: 16));
       } else {
         final defaultColor = beautifulColors[index % beautifulColors.length];
-        final hexStr = defaultColor.value.toRadixString(16).substring(2);
+        final hexStr = defaultColor.toARGB32().toRadixString(16).substring(2);
         await prefs.setString(key, '#$hexStr');
         loadedColors[field.id] = defaultColor;
       }
@@ -128,13 +129,13 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
               runSpacing: 12,
               alignment: WrapAlignment.center,
               children: colors.map((color) {
-                final isCurrent = _fieldColors[field.id]?.value == color.value;
+                final isCurrent = _fieldColors[field.id]?.toARGB32() == color.toARGB32();
                 return GestureDetector(
                   onTap: () async {
                     Navigator.pop(context);
                     final prefs = await SharedPreferences.getInstance();
                     final key = 'tracker_field_color_${_tracker.id}_${field.id}';
-                    final hexStr = color.value.toRadixString(16).substring(2);
+                    final hexStr = color.toARGB32().toRadixString(16).substring(2);
                     await prefs.setString(key, '#$hexStr');
                     setState(() {
                       _fieldColors[field.id] = color;
@@ -224,9 +225,160 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     if (!hasSeen && mounted) {
       await prefs.setBool(trackerKey, true);
       if (mounted) {
-        _showNotificationInfoDialog();
+        if (_tracker.notificationsEnabled &&
+            _tracker.notificationRoutine != null &&
+            _tracker.notificationRoutine!.trim().isNotEmpty) {
+          _showActiveScheduleInfoDialog();
+        } else {
+          _showNotificationInfoDialog();
+        }
       }
     }
+  }
+
+  void _showActiveScheduleInfoDialog() {
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    String displaySchedule = 'Active Schedule';
+    String? messageText;
+
+    try {
+      if (_tracker.notificationRoutine != null && _tracker.notificationRoutine!.isNotEmpty) {
+        final data = jsonDecode(_tracker.notificationRoutine!) as Map<String, dynamic>;
+        if (data['display'] != null && data['display'].toString().trim().isNotEmpty) {
+          displaySchedule = data['display'].toString();
+        }
+        if (data['message'] != null && data['message'].toString().trim().isNotEmpty) {
+          messageText = data['message'].toString();
+        }
+      }
+    } catch (_) {}
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: colors.surfaceContainerLowest,
+          title: Row(
+            children: [
+              Icon(Icons.alarm_on, color: colors.primary, size: 28),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Schedule Configured',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'An automated notification routine is already active for this tracker!',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.grey[300] : Colors.grey[700],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: colors.primary.withValues(alpha: 0.2),
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.schedule, color: colors.primary, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            displaySchedule,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: colors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (messageText != null) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.chat_bubble_outline,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '"$messageText"',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: isDark ? Colors.grey[300] : Colors.grey[700],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'You can adjust or fine-tune this schedule, the notification days, or custom reminder messages at any time.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Got It'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _toggleNotifications();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+              child: const Text(
+                'Customize Schedule',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _showNotificationInfoDialog() {
@@ -513,25 +665,13 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
             ? '🌸 Blossom Quest Advanced! Flower 1/7 Bloomed! (1 Active Day)'
             : '🚀 Galaxy Quest Advanced! Planet 1/7 Unlocked! (1 Active Day)';
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: colors.primary,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            content: Row(
-              children: [
-                Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    questMsg,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-            duration: const Duration(seconds: 4),
-          ),
+        if (!mounted) return;
+        FlexiUI.showSnackBar(
+          context,
+          message: questMsg,
+          icon: isBlossom ? Icons.local_florist_rounded : Icons.rocket_launch_rounded,
+          backgroundColor: colors.primary,
+          duration: const Duration(milliseconds: 3200),
         );
         return;
       }
@@ -565,25 +705,13 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
               ? '🌸 Blossom Quest • Stage $stage: Flower $daysInStage/7 Bloomed! ($totalDays Active Days)'
               : '🚀 Galaxy Quest • Stage $stage: Planet $daysInStage/7 Unlocked! ($totalDays Active Days)';
 
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: colors.primary,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              content: Row(
-                children: [
-                  Text(isBlossom ? '🌸' : '🌌', style: const TextStyle(fontSize: 18)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      questMsg,
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-              duration: const Duration(seconds: 4),
-            ),
+          if (!mounted) return;
+          FlexiUI.showSnackBar(
+            context,
+            message: questMsg,
+            icon: isBlossom ? Icons.local_florist_rounded : Icons.rocket_launch_rounded,
+            backgroundColor: colors.primary,
+            duration: const Duration(milliseconds: 3200),
           );
         }
       }
@@ -745,10 +873,12 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     if (field.type == TrackerFieldType.number) icon = Icons.tag;
     if (field.type == TrackerFieldType.text) icon = Icons.notes;
     if (field.label.toLowerCase().contains('date') ||
-        field.label.toLowerCase().contains('time'))
+        field.label.toLowerCase().contains('time')) {
       icon = Icons.schedule;
-    if (field.label.toLowerCase().contains('weight'))
+    }
+    if (field.label.toLowerCase().contains('weight')) {
       icon = Icons.monitor_weight;
+    }
     if (field.label.toLowerCase().contains('calorie')) icon = Icons.restaurant;
 
     final label =
@@ -766,7 +896,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
             subtitle: field.unit != null ? Text(field.unit!) : null,
             value: value ?? false,
             onChanged: (val) => _handleInputChange(field.id, val),
-            activeColor: colors.primary,
+            activeThumbColor: colors.primary,
           ),
         );
 
@@ -1323,8 +1453,9 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AppThemeColors>()!;
-    if (_loading)
+    if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final plottableFields = _tracker.fields
@@ -2101,7 +2232,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
+                onPressed: () => _showConfigureGoalSheet(colors, isDark),
                 icon: const Icon(Icons.add_road_rounded, size: 18),
                 label: const Text('Set a Goal'),
                 style: ElevatedButton.styleFrom(
@@ -2149,7 +2280,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                   ],
                 ),
                 TextButton.icon(
-                  onPressed: () => _showConfigureGoalSheet(context, colors, isDark),
+                  onPressed: () => _showConfigureGoalSheet(colors, isDark),
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
                   label: const Text('Add Goal', style: TextStyle(fontSize: 12)),
                 ),
@@ -2362,7 +2493,7 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
     }
   }
 
-  void _showConfigureGoalSheet(BuildContext context, AppThemeColors colors, bool isDark) async {
+  void _showConfigureGoalSheet(AppThemeColors colors, bool isDark) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2385,17 +2516,15 @@ class _TrackerViewScreenState extends State<TrackerViewScreen> {
                 daysVal,
               );
               await _fetchData();
-              if (mounted) {
+              if (ctx.mounted) {
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Goal set successfully! 🏆')),
-                );
+              }
+              if (mounted) {
+                FlexiUI.showSuccessSnackBar(context, message: 'Goal set successfully! 🏆');
               }
             } catch (e) {
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Failed to set goal: $e')),
-                );
+                FlexiUI.showErrorSnackBar(context, message: 'Failed to set goal: $e');
               }
               rethrow;
             }

@@ -5,7 +5,7 @@ import '../utils/theme.dart';
 
 class PrivacyPolicyScreen extends StatelessWidget {
   final bool isInitialSetup;
-  const PrivacyPolicyScreen({Key? key, this.isInitialSetup = true}) : super(key: key);
+  const PrivacyPolicyScreen({super.key, this.isInitialSetup = true});
 
   Future<void> _accept(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,8 +56,8 @@ FlexiTrack is an AI-powered data tracking and personal analytics tool designed t
 • Accuracy: AI models can produce unintended inaccuracies. FlexiTrack makes no warranty regarding the complete accuracy of AI-generated insights.
 
 4. SUBSCRIPTIONS & MONETIZATION
-• Free Tier: Free users can create up to 7 active trackers with local-first tracking and rewards.
-• Pro Tier: Access to unlimited trackers, advanced AI correlation reports, cloud backup, and ad-free experience requires an active FlexiTrack Pro subscription.
+• Free Tier: Every user gets UNLIMITED custom trackers, local-first tracking, cloud sync when signed in, and rewards. There is no cap on the number of trackers you can create.
+• Pro Tier: An active FlexiTrack Pro subscription adds an ad-free experience, image analysis in the AI copilot (sending photos for analysis), and instant AI report generation.
 • In-App Billing: All subscriptions and in-app transactions are handled natively through the Google Play Store or Apple App Store.
 
 5. INTELLECTUAL PROPERTY & LIABILITY

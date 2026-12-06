@@ -7,10 +7,10 @@ class AppHorizontalScrollView extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
 
   const AppHorizontalScrollView({
-    Key? key,
+    super.key,
     required this.child,
     this.padding,
-  }) : super(key: key);
+  });
 
   @override
   State<AppHorizontalScrollView> createState() => _AppHorizontalScrollViewState();

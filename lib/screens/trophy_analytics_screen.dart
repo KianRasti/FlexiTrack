@@ -7,7 +7,7 @@ import '../utils/theme.dart';
 import 'tracker_view_screen.dart';
 
 class TrophyAnalyticsScreen extends StatelessWidget {
-  const TrophyAnalyticsScreen({Key? key}) : super(key: key);
+  const TrophyAnalyticsScreen({super.key});
 
   String _getGoalTierName(TrackerGoal goal) {
     final days = goal.finalTimeDays;
@@ -221,15 +221,20 @@ class TrophyAnalyticsScreen extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'ACTIVE GOALS PROGRESS',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: colors.primary,
-                    letterSpacing: 1.2,
+                Flexible(
+                  child: Text(
+                    'ACTIVE GOALS PROGRESS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: colors.primary,
+                      letterSpacing: 1.2,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   '$totalActiveGoalsCount Active',
                   style: TextStyle(
@@ -334,36 +339,42 @@ class TrophyAnalyticsScreen extends StatelessWidget {
                                         children: [
                                           Text(
                                             tracker.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 16,
                                             ),
                                           ),
                                           const SizedBox(height: 2),
-                                          Row(
-                                            children: [
-                                              Text(
-                                                categoryName.toUpperCase(),
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colors.primary.withValues(alpha: 0.7),
+                                          Text.rich(
+                                            TextSpan(
+                                              children: [
+                                                TextSpan(
+                                                  text: categoryName.toUpperCase(),
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: colors.primary.withValues(alpha: 0.7),
+                                                  ),
                                                 ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Text(
-                                                '•  ${_getGoalTierName(goal)}',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                                TextSpan(
+                                                  text: '  •  ${_getGoalTierName(goal)}',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: goal.finalTimeDays < 7 ? Colors.grey : Colors.amber.shade700,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ],
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                       decoration: BoxDecoration(
@@ -387,20 +398,29 @@ class TrophyAnalyticsScreen extends StatelessWidget {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      'Progress: $percentVal%',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                    Flexible(
+                                      child: Text(
+                                        'Progress: $percentVal%',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                        ),
                                       ),
                                     ),
-                                    Text(
-                                      valueLabel,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        valueLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -482,9 +502,12 @@ class TrophyAnalyticsScreen extends StatelessWidget {
                                               Expanded(
                                                 child: Text(
                                                   ach.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
                                                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                                                 ),
                                               ),
+                                              const SizedBox(width: 8),
                                               Text(
                                                 statusLabel,
                                                 style: TextStyle(

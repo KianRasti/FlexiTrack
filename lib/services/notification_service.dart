@@ -421,24 +421,8 @@ class NotificationService {
     );
   }
 
-  // ─── LIMIT REACHED ──────────────────────────────────────────────────────────
-  Future<void> triggerLimitReachedNotification() async {
-    if (!_initialized) await init();
-    await _plugin.show(
-      id: 99999,
-      title: 'Tracker Limit Reached 🚀',
-      body: "You've hit your free tracker limit. Tap to join the Pro Waitlist.",
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _kChannelId,
-          _kChannelName,
-          channelDescription: _kChannelDesc,
-          importance: Importance.max,
-          priority: Priority.high,
-        ),
-      ),
-    );
-  }
+  // NOTE: there is no tracker limit on any tier by product decision, so the old
+  // "Tracker Limit Reached" notification was removed. Do not reintroduce it.
 
   Future<void> showInstantNotification(int id, String title, String body, {String? payload}) async {
     if (!_initialized) await init();

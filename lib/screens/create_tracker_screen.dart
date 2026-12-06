@@ -7,9 +7,10 @@ import '../providers/app_state.dart';
 import '../services/ai_service.dart';
 import '../utils/theme.dart';
 import 'schema_editor_screen.dart';
+import 'agent_copilot_screen.dart';
 import '../widgets/create_category_bottom_sheet.dart';
-import '../widgets/limit_reached_modal.dart';
 import '../services/ad_service.dart';
+import '../services/ai_quota_service.dart';
 import '../services/telemetry_service.dart';
 import '../models/models.dart';
 import 'login_screen.dart';
@@ -20,7 +21,7 @@ import '../widgets/spotlight_chalk_overlay.dart';
 
 class CreateTrackerScreen extends StatefulWidget {
   final bool isDemoMode;
-  const CreateTrackerScreen({Key? key, this.isDemoMode = false}) : super(key: key);
+  const CreateTrackerScreen({super.key, this.isDemoMode = false});
 
   @override
   State<CreateTrackerScreen> createState() => _CreateTrackerScreenState();
@@ -36,7 +37,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
   final _promptController = TextEditingController();
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
-  List<ChatMessage> _messages = [];
+  final List<ChatMessage> _messages = [];
   bool _loading = false;
   Map<String, dynamic>? _schema;
   String? _selectedCategory;
@@ -183,10 +184,8 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       return;
     }
 
-    if (!appState.canCreateTracker) {
-      showTrackerLimitModal(context);
-      return;
-    }
+    // NOTE: trackers are unlimited on every tier, so there is no tracker-count
+    // gate here. The old showTrackerLimitModal() branch was removed.
 
     // Check if this is a refinement (schema already generated once)
     if (_schema != null) {
@@ -213,30 +212,42 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
       _descController.clear();
     });
 
-    // Start AI generation in background concurrently with ad playback
+    // Gate FIRST, then generate. Previously generation started concurrently with
+    // ad playback, so the AI ran whether or not the ad was ever watched - the
+    // rewarded video was decorative and tracker generation was effectively free.
+    final bool adSuccess = await AdService.instance.showRewardedAd(
+      onRewardEarned: () {
+        developer.log('User watched ad to generate tracker schema', name: 'Monetization');
+      },
+      onFailed: () {},
+    );
+
+    if (!adSuccess) {
+      if (!mounted) return;
+      final bool passAvailable = await AiQuotaService.instance.tryConsumeAdFreePass();
+      if (!mounted) return;
+      if (!passAvailable) {
+        setState(() => _loading = false);
+        FlexiUI.showSnackBar(
+          context,
+          message: 'No ads available right now. Please try again in a few minutes.',
+          backgroundColor: Colors.red,
+        );
+        return;
+      }
+      FlexiUI.showSnackBar(
+        context,
+        message: 'No ad available right now — continuing for free this time.',
+        backgroundColor: Colors.orange,
+      );
+    }
+
     final Future<Map<String, dynamic>> genFuture = () async {
       await TelemetryService().logEvent('ai_generation_started', payload: {'is_pro': appState.isPro});
       final res = await AIService.generateTrackerSchema(_messages, appState.isPro);
       await TelemetryService().logEvent('ai_generation_completed');
       return res;
     }();
-
-    final bool adSuccess = await AdService.instance.showRewardedAd(
-      onRewardEarned: () {
-        developer.log('User watched ad to generate tracker schema', name: 'Monetization');
-      },
-      onFailed: () {
-        FlexiUI.showSnackBar(
-          context,
-          message: 'No ads available currently. Proceeding with schema generation.',
-          backgroundColor: Colors.orange,
-        );
-      },
-    );
-
-    if (!adSuccess) {
-      // If ad failed completely to show, still resolve generation result or gracefully handle
-    }
 
     try {
       final schemaData = await genFuture;
@@ -472,7 +483,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                     },
                   ),
                 );
-              }).toList(),
+              }),
             ],
           ),
         );
@@ -676,6 +687,65 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                 ),
               ),
               const SizedBox(height: 24),
+
+              GestureDetector(
+                onTap: () {
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AgentCopilotScreen(),
+                    ),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        colors.primary.withValues(alpha: 0.12),
+                        colors.secondary.withValues(alpha: 0.08),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.auto_awesome, color: Colors.white, size: 16),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Try Felix',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            Text(
+                              'Auto-builds fields, reminder alarms & milestone goals in 1-Tap',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, size: 20),
+                    ],
+                  ),
+                ),
+              ),
 
               // Demo category picker for interactive tour
               if (widget.isDemoMode && _schema == null)
@@ -1158,7 +1228,7 @@ class _CreateTrackerScreenState extends State<CreateTrackerScreen> {
                             ],
                           ),
                         );
-                      }).toList(),
+                      }),
                     ],
                   ),
                 ),

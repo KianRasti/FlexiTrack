@@ -1,19 +1,21 @@
 # 🚀 FlexiTrack — AI-Powered Personal Data Tracker
 
-**FlexiTrack** (`v1.0.0+32`) is an all-in-one Flutter application that empowers users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI multi-variable correlation insights, a gamified Trophy Road and Quests reward system, an Avatar Studio with a 9-layer custom SVG depth engine, RevenueCat Pro subscriptions, Google Mobile Ads integration, and curated themes (including an animated Blossom Pink cherry blossom mode).
+**FlexiTrack** (`v2.0.0+33`) is an all-in-one Flutter application that empowers users to create custom trackers for any habit, metric, mood, finance item, or goal. Featuring a hybrid offline-first architecture, AI multi-variable correlation insights, a gamified Trophy Road and Quests reward system, an Avatar Studio with a 9-layer custom SVG depth engine, RevenueCat Pro subscriptions, Google Mobile Ads integration, and curated themes (including an animated Blossom Pink cherry blossom mode).
 
 ---
 
 ## ✨ Key Features
 
 * 📊 **Custom Tracker Builder:** Create dynamic trackers with custom fields: Number Sliders, Checkboxes, Text, Durations, Ratings, and Dropdowns/Choice Chips with custom units and validation rules.
+* 🤖 **FlexiAgent Conversational Copilot & Episodic Memory:** Interactive AI habit designer and performance coach (`AgentCopilotScreen`). Features proactive 2-turn adaptive discovery questioning, automatic personal fact extraction (`agent_memories` SQLite table), deep context injection (streaks, goals, and 35+ recent SQLite entry check-ins), interactive pre-build customization with bubbly category chips, and a 1-ad batch unlock for free users.
 * 🧭 **Interactive Guided Onboarding Tours:** Hand-crafted chalk spotlight overlays (`SpotlightChalkOverlay`) with dynamic top/bottom positioning, auto-scroll transitions, and live prompt typewriter animations that teach users how to build trackers and analyze multi-habit correlations.
-* 🤖 **AI Multi-Variable Correlation Engine:** Select multiple metrics across trackers to generate AI-driven Markdown insight reports powered by Gemini / OpenAI via Supabase Edge Functions.
+* 🔬 **AI Multi-Variable Correlation Engine & Daily Reports:** Select multiple metrics across trackers to generate AI-driven Markdown insight reports powered by Gemini / OpenAI via Supabase Edge Functions. Includes an ad-gated Daily Report button for instant summaries of the day's logs.
+* 💾 **Physical On-Device File Persistence & Brain Memory Sync:** Analysis reports are saved to device storage as physical `.md` and `.json` files via `AnalysisFileService` (`flexitrack_analyses/`), fully shareable offline, and synced directly into `AgentMemoryService` so the AI copilot maintains continuous awareness of past findings.
 * 🏆 **Gamification, Quests & Trophy Road:** Earn Trophies by logging daily entries and configuring goals (`TrackerGoal`). Goals spanning 7+ days unlock Bronze, Silver & Gold Trophy milestones! Progress along the visual Galaxy / Blossom Quest Trophy Road (`GalaxyQuestView`) with real-time in-app quest progress notifications and confetti celebrations.
 * 🎨 **Avatar Studio & 9-Layer Custom Depth Engine:** Customize your avatar with DiceBear Avataaars base and custom 280×280 SVG shop items layered in priority order (`CustomAvatarRenderer`). Instant local caching via `SharedPreferences` and cloud profile persistence.
 * 🔄 **Hybrid Database & Cloud Sync:** Seamless offline-first operation using SQLite (`sqflite`). Automatic background bi-directional synchronization with Supabase upon sign-in or Pro upgrade.
 * 💰 **Monetization Architecture:** 
-  * Free Tier: Up to 7 active trackers, ad-supported bonus tracker slot unlocks via Google Mobile Ads Rewarded Video.
+  * Free Tier: Up to 7 active trackers, ad-supported bonus tracker slot unlocks, and 1-ad batch unlocks for AI-generated systems via Google Mobile Ads Rewarded Video.
   * Pro Tier: Native RevenueCat paywall (`PurchasesUiFlutter`) for unlimited trackers, unlimited AI reports, and ad-free experience.
 * 🌸 **Rich Theme Engine:** Supports System Default, Light, Dark, and **Blossom Pink 🌸** (featuring dynamic background cherry blossoms and falling petal animations via `SakuraBackground`).
 * 🔔 **Local & Remote Notifications:** Custom reminder scheduler using `flutter_local_notifications` plus real-time Supabase remote broadcast system alerts (`RemoteBroadcastService`).
@@ -51,12 +53,12 @@ FlexiTrack/
 ├── env/                     # Environment configuration (Envied)
 ├── lib/
 │   ├── main.dart            # Main entrypoint, initialization, and root layout
-│   ├── models/              # Data models (Tracker, Entry, UserProfile, ShopItem, Goal, etc.)
+│   ├── models/              # Data models (Tracker, Entry, UserProfile, ShopItem, Goal, AgentActionPlan, etc.)
 │   ├── providers/           # Global state management (AppState)
-│   ├── screens/             # 16 application screens (Home, Profile, Analysis, Settings, etc.)
-│   ├── services/            # 16 decoupled core services (Auth, Database, Sync, AI, Purchases, Ad, Shop, etc.)
+│   ├── screens/             # 17 application screens (Home, Profile, Copilot, Analysis, Settings, etc.)
+│   ├── services/            # 20 decoupled core services (Agent, Executor, Memory, AnalysisFile, Auth, Sync, etc.)
 │   ├── utils/               # Themes, styling, constants, error mappers, avatar assets
-│   └── widgets/             # 15 reusable UI components, modals, custom painted backgrounds
+│   └── widgets/             # 16 reusable UI components, modals, custom painted backgrounds
 ├── android/                 # Android native project & release keystore
 ├── ios/                     # iOS native project & Xcode configurations
 ├── codemagic.yaml           # CI/CD automated build pipeline

@@ -248,6 +248,17 @@ class AppTheme {
         unselectedItemColor: colors.onSurfaceVariant,
         elevation: 0,
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? const Color(0xFFE0E0E0) : colors.onSurface,
+        contentTextStyle: TextStyle(
+          color: isDark ? Colors.black : colors.surfaceContainerLowest,
+          fontWeight: FontWeight.bold,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        dismissDirection: DismissDirection.down,
+        elevation: 6,
+      ),
       cardColor: colors.surfaceContainerLowest,
       cardTheme: CardThemeData(
         color: colors.surfaceContainerLowest,
@@ -311,16 +322,6 @@ class AppTheme {
             width: 1,
           ),
         ),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFFE0E0E0) : colors.onSurface,
-        contentTextStyle: TextStyle(
-          color: isDark ? Colors.black : colors.surfaceContainerLowest, 
-          fontWeight: FontWeight.bold
-        ),
-        elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thumbVisibility: WidgetStateProperty.all(true),

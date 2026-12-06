@@ -1,3 +1,4 @@
+// ignore_for_file: use_build_context_synchronously
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,15 +10,18 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:intl/intl.dart';
 import '../services/purchases_service.dart';
+import '../services/acquisition_service.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../utils/error_mapper.dart';
 import '../widgets/flexi_error_ui.dart';
 import '../widgets/sakura_background.dart';
 import 'admin_broadcast_screen.dart';
+import 'agent_settings_screen.dart';
+import '../widgets/felix_usage_quota_sheet.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({Key? key}) : super(key: key);
+  const SettingsScreen({super.key});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -25,27 +29,31 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late AppState _appState;
-  String _proPrice = '\$7.99/mo';
+  String _proPrice = PurchasesService.cachedProPriceString ?? '';
+  String? _appliedCreatorCode;
 
   @override
   void initState() {
     super.initState();
     _fetchProPrice();
+    _loadCreatorCode();
+  }
+
+  Future<void> _loadCreatorCode() async {
+    final code = await AcquisitionService().fetchCurrentAttributionSource();
+    if (mounted && code != null && code.isNotEmpty) {
+      setState(() {
+        _appliedCreatorCode = code;
+      });
+    }
   }
 
   Future<void> _fetchProPrice() async {
-    try {
-      final offerings = await Purchases.getOfferings();
-      if (offerings.current != null) {
-        final monthly = offerings.current!.monthly;
-        if (monthly != null) {
-          setState(() {
-            _proPrice = '${monthly.storeProduct.priceString}/mo';
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("Error fetching RevenueCat pro price in Settings: $e");
+    final price = await PurchasesService.getProPriceString();
+    if (mounted && price.isNotEmpty) {
+      setState(() {
+        _proPrice = price;
+      });
     }
   }
 
@@ -160,7 +168,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         elevation: 0,
                       ),
                       child: Text(
-                        _appState.isPro ? 'Manage Subscription' : 'Upgrade to Pro - $_proPrice',
+                        _appState.isPro
+                            ? 'Manage Subscription'
+                            : (_proPrice.isNotEmpty
+                                ? 'Upgrade to Pro - $_proPrice'
+                                : 'Upgrade to Pro'),
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -170,7 +182,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
-
+          if (_appliedCreatorCode != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? colors.surfaceContainerLowest : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: isDark ? Border.all(color: Colors.grey[800]!) : null,
+                  boxShadow: isDark ? [] : colors.ambientShadow,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.check_circle_outline, color: Colors.green),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Creator Code Applied',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          Text(
+                            'Supporting ${_appliedCreatorCode!.toUpperCase()}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.grey[400] : Colors.grey[500],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (!_appState.isPro)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: _buildActionItem(
+                icon: Icons.card_giftcard_rounded,
+                title: 'Have a Creator Code?',
+                subtitle: 'Enter a creator code before upgrading to support them',
+                iconColor: colors.primary,
+                isDark: isDark,
+                onTap: () => _showCreatorCodeDialog(context),
+              ),
+            ),
 
           const SizedBox(height: 24),
           const Divider(),
@@ -253,6 +324,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           const SizedBox(height: 16),
 
+          // Felix AI Section
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'FELIX AI',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+                color: colors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildActionItem(
+              icon: Icons.speed_rounded,
+              title: 'Felix Usage & Quotas',
+              subtitle: 'Track daily & monthly limits, active AI model, rate limits, and bonus unlocks',
+              iconColor: Colors.amber,
+              isDark: isDark,
+              onTap: () {
+                FelixUsageQuotaSheet.show(context);
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildActionItem(
+              icon: Icons.tune_rounded,
+              title: 'Felix Permissions & Memory',
+              subtitle: 'Manage tracker edit/delete/clone access, log privacy, and remembered facts',
+              iconColor: Colors.deepPurpleAccent,
+              isDark: isDark,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AgentSettingsScreen()),
+                );
+              },
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
           // Notifications & Reminders
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -272,7 +392,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 _buildActionItem(
-                  context: context,
                   icon: Icons.notifications_active_outlined,
                   title: 'Send Test Notification',
                   subtitle: 'Verify system reminder permissions and alert display',
@@ -305,7 +424,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 _buildActionItem(
-                  context: context,
                   icon: Icons.schedule_outlined,
                   title: 'Clear Schedule Cache',
                   subtitle: 'Reset active alarm timings and schedule flags',
@@ -372,7 +490,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 _buildActionItem(
-                  context: context,
                   icon: Icons.delete_forever,
                   title: 'Delete Account & Wipe Data',
                   subtitle: 'Permanently delete cloud profile and clear all local data',
@@ -433,26 +550,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                       try {
                         await AuthService().deleteAccountAndData(_appState);
-                        if (mounted) {
-                          Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Account and all data deleted successfully.'),
-                              backgroundColor: Colors.green,
-                            ),
-                          );
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop(); // exit settings if pushed as a route
-                          }
+                        if (!mounted) return;
+                        Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Account and all data deleted successfully.'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop(); // exit settings if pushed as a route
                         }
                       } catch (e) {
-                        if (mounted) {
-                          Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
-                          FlexiUI.showErrorSnackBar(
-                            context,
-                            message: 'Deletion failed: ${ErrorMapper.map(e)}',
-                          );
-                        }
+                        if (!mounted) return;
+                        Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
+                        FlexiUI.showErrorSnackBar(
+                          context,
+                          message: 'Deletion failed: ${ErrorMapper.map(e)}',
+                        );
                       }
                     }
                   },
@@ -646,7 +761,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildActionItem({
-    required BuildContext context,
     required IconData icon,
     required String title,
     required String subtitle,
@@ -930,6 +1044,125 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
     );
   }
+
+  Future<void> _showCreatorCodeDialog(BuildContext context) async {
+    final controller = TextEditingController();
+    final colors = Theme.of(context).extension<AppThemeColors>()!;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        bool isSubmitting = false;
+        String? errorText;
+
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Text(
+                'Enter Creator Code',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Enter the code shared by a creator or influencer before upgrading to Pro.',
+                    style: TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: controller,
+                    enabled: !isSubmitting,
+                    textCapitalization: TextCapitalization.characters,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      hintText: 'e.g. CREATOR_KEY',
+                      errorText: errorText,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            isSubmitting = true;
+                            errorText = null;
+                          });
+
+                          final result = await AcquisitionService()
+                              .applyReferralCode(controller.text);
+
+                          if (!ctx.mounted) return;
+
+                          if (result.ok) {
+                            if (mounted) {
+                              setState(() {
+                                _appliedCreatorCode = result.affiliateCode;
+                              });
+                            }
+                            Navigator.pop(ctx);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(result.message),
+                                  backgroundColor: Colors.green,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          } else {
+                            if (result.errorCode == 'already_attributed') {
+                              _loadCreatorCode();
+                            }
+                            setDialogState(() {
+                              isSubmitting = false;
+                              errorText = result.message;
+                            });
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Apply'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    controller.dispose();
+  }
 }
 
 // Custom TextField that handles initialValue properly
@@ -940,12 +1173,11 @@ class _CustomTextField extends StatefulWidget {
   final InputDecoration decoration;
 
   const _CustomTextField({
-    Key? key,
     required this.obscureText,
     required this.initialValue,
     required this.onChanged,
     required this.decoration,
-  }) : super(key: key);
+  });
 
   @override
   State<_CustomTextField> createState() => _CustomTextFieldState();

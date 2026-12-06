@@ -1,6 +1,6 @@
 # FlexiTrack — Complete App Flow & Technical Architecture
 
-This document outlines the user workflows, navigation architectures, data flows, and services of **FlexiTrack** (`v1.0.0+31`). It serves as the authoritative technical reference for developers, designers, and AI coding assistants.
+This document outlines the user workflows, navigation architectures, data flows, and services of **FlexiTrack** (`v2.0.0+33`). It serves as the authoritative technical reference for developers, designers, and AI coding assistants.
 
 ---
 
@@ -38,7 +38,7 @@ graph TD
 
 ## 2. Main Navigation Structure & Screen Breakdown
 
-FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) giving quick access to 4 primary tabs, along with secondary screens pushable onto the stack:
+FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) giving quick access to primary tabs, along with secondary screens pushable onto the stack:
 
 ### 🏠 A. Home Screen (`lib/screens/home_screen.dart`)
 * **Description:** The central dashboard rendering user stats, active categories, and tracker cards.
@@ -50,6 +50,7 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
   * **Blossom Sakura Background (`SakuraBackground`):** Rendered behind all widgets when Blossom Pink theme is active, featuring custom painted cherry blossom flowers and falling petals.
 * **Flows:**
   * **Add Tracker:** Tapping the Floating Action Button (`+`) opens `CreateTrackerScreen`.
+  * **Launch AI Copilot:** Opens `AgentCopilotScreen` for conversational habit coaching and multi-tracker generation.
   * **View Tracker Details:** Tapping any tracker card navigates to `TrackerViewScreen`.
 
 ### 👤 B. Profile Screen (`lib/screens/profile_screen.dart`)
@@ -63,14 +64,16 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
   * **Auth Switcher:** Tapping the Auth button opens `LoginScreen` for guest accounts to sign up/in, or prompts for secure logout via `AuthService`.
 
 ### 📊 C. Analysis Screen (`lib/screens/analysis_screen.dart`)
-* **Description:** AI-powered insights engine analyzing habit correlations, numeric trends, and metric logs.
+* **Description:** AI-powered insights engine analyzing habit correlations, numeric trends, daily summaries, and metric logs.
 * **Components:**
   * **Variable Selector:** Multi-select choice chips covering numerical sliders, boolean checkboxes, and time duration fields across all trackers.
   * **Time Window Filter:** Allows filtering data across 7-day, 30-day, 90-day, or all-time windows.
+  * **Daily Report Button:** Ad-gated action triggering an instant AI summary of the day's logs and personalized suggestions.
   * **AI Markdown Viewer:** Renders structured AI insights reports using `flutter_markdown`.
   * **Analysis History Modal (`AnalysisHistoryModal`):** View past generated correlation reports.
 * **Flows:**
   * **Generate Insights:** Sends formatted entry histories to `AIService`. Free tier users get 5 reports per month (supported by Rewarded Ads), while Pro subscribers enjoy unlimited instant report generation.
+  * **On-Device File Export & Brain Sync:** Reports are saved as physical `.md` and `.json` files via `AnalysisFileService` (`flexitrack_analyses/`) and synced into `AgentMemoryService`.
 
 ### ⚙️ D. Settings Screen (`lib/screens/settings_screen.dart`)
 * **Description:** Preferences, notifications, cloud sync, feedback, theme customization, account deletion, and account subscription management.
@@ -87,18 +90,19 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
 
 ## 3. Secondary & Specialized Screens
 
-1. **`CreateTrackerScreen` (`lib/screens/create_tracker_screen.dart`):** Custom tracker builder. Supports fields (Number Slider, Checkbox, Text, Duration, Rating, Dropdown/Choice), unit labels, custom colors, category picker, reminder pings, and interactive pre-built template examples.
-2. **`TrackerViewScreen` (`lib/screens/tracker_view_screen.dart`):** Single tracker detailed view featuring FL Chart line/bar visualization, custom log entry modal, entry history, goal configuration sheet (`GoalConfigureSheet`), trophy unlock confetti animations (`confetti`), and direct access to `SchemaEditorScreen`.
-3. **`SchemaEditorScreen` (`lib/screens/schema_editor_screen.dart`):** Dynamic schema management allowing users to add/remove/reorder fields of an existing tracker while preserving historical log entries.
-4. **`LogHistoryScreen` (`lib/screens/log_history_screen.dart`):** Comprehensive log history manager with search, date range filtering, and entry edit/delete actions.
-5. **`NotificationBuilderScreen` (`lib/screens/notification_builder_screen.dart`):** Advanced reminder scheduler for setting up recurring or one-shot notification pings tied to specific trackers.
-6. **`TrophyAnalyticsScreen` (`lib/screens/trophy_analytics_screen.dart`):** Achievement analytics dashboard breaking down earned trophies, completed goals, and milestone statistics.
-7. **`OnboardingScreen` (`lib/screens/onboarding_screen.dart`):** Guided tutorial tour introducing new users to the app layout, tracker creation, AI analysis, and the Avatar Studio.
-8. **`LoginScreen` (`lib/screens/login_screen.dart`):** Supabase authentication portal supporting Email/Password sign-up (with duplicate username pre-validation) and Google Sign-In (OAuth SHA-1 release key support).
-9. **`UpdatePasswordScreen` (`lib/screens/update_password_screen.dart`):** Deep-linked password recovery screen triggered by `flexitrack://reset-password`.
-10. **`AdminBroadcastScreen` (`lib/screens/admin_broadcast_screen.dart`):** Superadmin portal for creating and broadcasting system alerts, news popups, banner messages, and target audience notifications with real-time view/click CTR metrics.
-11. **`PrivacyPolicyScreen` (`lib/screens/privacy_policy_screen.dart`):** Legal terms of service and privacy policy viewer and agreement screen.
-12. **`SubscriptionPage` (`lib/screens/subscription_page.dart`):** Premium subscription presentation with feature matrix and direct Pro upgrade trigger.
+1. **`AgentCopilotScreen` (`lib/screens/agent_copilot_screen.dart`):** Conversational AI copilot chat interface. Facilitates interactive habit architecting, asks 2-turn adaptive questions for personalized goals, extracts facts to long-term memory (`AgentMemoryService`), presents pre-build customization with bubbly category selection, and provides a 1-ad batch unlock for free users.
+2. **`CreateTrackerScreen` (`lib/screens/create_tracker_screen.dart`):** Custom tracker builder. Supports fields (Number Slider, Checkbox, Text, Duration, Rating, Dropdown/Choice), unit labels, custom colors, category picker, reminder pings, and interactive pre-built template examples.
+3. **`TrackerViewScreen` (`lib/screens/tracker_view_screen.dart`):** Single tracker detailed view featuring FL Chart line/bar visualization, custom log entry modal, entry history, goal configuration sheet (`GoalConfigureSheet`), trophy unlock confetti animations (`confetti`), and direct access to `SchemaEditorScreen`.
+4. **`SchemaEditorScreen` (`lib/screens/schema_editor_screen.dart`):** Dynamic schema management allowing users to add/remove/reorder fields of an existing tracker while preserving historical log entries.
+5. **`LogHistoryScreen` (`lib/screens/log_history_screen.dart`):** Comprehensive log history manager with search, date range filtering, and entry edit/delete actions.
+6. **`NotificationBuilderScreen` (`lib/screens/notification_builder_screen.dart`):** Advanced reminder scheduler for setting up recurring or one-shot notification pings tied to specific trackers.
+7. **`TrophyAnalyticsScreen` (`lib/screens/trophy_analytics_screen.dart`):** Achievement analytics dashboard breaking down earned trophies, completed goals, and milestone statistics.
+8. **`OnboardingScreen` (`lib/screens/onboarding_screen.dart`):** Guided tutorial tour introducing new users to the app layout, tracker creation, AI analysis, and the Avatar Studio.
+9. **`LoginScreen` (`lib/screens/login_screen.dart`):** Supabase authentication portal supporting Email/Password sign-up (with duplicate username pre-validation) and Google Sign-In (OAuth SHA-1 release key support).
+10. **`UpdatePasswordScreen` (`lib/screens/update_password_screen.dart`):** Deep-linked password recovery screen triggered by `flexitrack://reset-password`.
+11. **`AdminBroadcastScreen` (`lib/screens/admin_broadcast_screen.dart`):** Superadmin portal for creating and broadcasting system alerts, news popups, banner messages, and target audience notifications with real-time view/click CTR metrics.
+12. **`PrivacyPolicyScreen` (`lib/screens/privacy_policy_screen.dart`):** Legal terms of service and privacy policy viewer and agreement screen.
+13. **`SubscriptionPage` (`lib/screens/subscription_page.dart`):** Premium subscription presentation with feature matrix and direct Pro upgrade trigger.
 
 ---
 
@@ -106,6 +110,10 @@ FlexiTrack features a bottom navigation bar (`MainLayout` in `lib/main.dart`) gi
 
 | Service Name | Primary File | Key Responsibility |
 | :--- | :--- | :--- |
+| **`AgentService`** | `lib/services/agent_service.dart` | Formulates conversational prompt context (35+ SQLite log entries, streaks, goals, memory facts), orchestrates multi-turn discovery, and parses `AgentActionPlan`. |
+| **`AgentExecutor`** | `lib/services/agent_executor.dart` | Executes `AgentActionPlan` components: resolves/provisions categories with icons & colors, batch creates trackers, sets routines, configures goals, and records check-in entries. |
+| **`AgentMemoryService`** | `lib/services/agent_memory_service.dart` | Manages episodic personal fact memories in local SQLite `agent_memories` table, bi-directionally synchronized with Supabase cloud. |
+| **`AnalysisFileService`**| `lib/services/analysis_file_service.dart` | Manages physical export and persistence of analysis reports as `.md` and `.json` files in device storage (`flexitrack_analyses/`). |
 | **`AuthService`** | `lib/services/auth_service.dart` | Handles sign-out, permanent account & data deletion (wiping SQLite, preferences, alarms, cloud data), anonymous re-authentication, and native Google OAuth authentication. |
 | **`BaseDatabaseService`** | `lib/services/base_database_service.dart` | Abstract contract defining database operations for local and cloud data sources. |
 | **`DatabaseService`** | `lib/services/database_service.dart` | Unified database proxy switching dynamically between local SQLite (`LocalDatabaseService`) and cloud Supabase (`SupabaseDatabaseService`). |

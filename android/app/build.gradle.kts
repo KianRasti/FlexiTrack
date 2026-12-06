@@ -56,4 +56,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Google Play Install Referrer Library — powers free install attribution
+    // (see lib/services/acquisition_service.dart). Free, Google-owned, no SDK fees.
+    implementation("com.android.installreferrer:installreferrer:2.2")
 }

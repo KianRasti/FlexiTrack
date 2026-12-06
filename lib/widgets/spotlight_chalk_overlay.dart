@@ -22,7 +22,7 @@ class SpotlightChalkOverlay extends StatefulWidget {
   final SpotlightBannerPosition bannerPosition;
 
   const SpotlightChalkOverlay({
-    Key? key,
+    super.key,
     this.targetKey,
     this.targetRect,
     this.spotlightPadding = 8.0,
@@ -38,7 +38,7 @@ class SpotlightChalkOverlay extends StatefulWidget {
     this.stepBadge,
     this.actionWidget,
     this.bannerPosition = SpotlightBannerPosition.auto,
-  }) : super(key: key);
+  });
 
   @override
   State<SpotlightChalkOverlay> createState() => _SpotlightChalkOverlayState();

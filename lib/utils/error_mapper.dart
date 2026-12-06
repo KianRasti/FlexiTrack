@@ -19,7 +19,11 @@ class ErrorMapper {
     }
 
     // 2. Timeout Exceptions
-    if (message.contains('timeout') || message.contains('timed out')) {
+    if (message.contains('timeout') || 
+        message.contains('timed out') ||
+        message.contains('aborted') ||
+        message.contains('ai_timeout') ||
+        message.contains('504')) {
       return 'The request timed out. Please try again in a few moments.';
     }
 
@@ -40,13 +44,20 @@ class ErrorMapper {
       return 'Your session has expired. Please log out and sign in again to sync your data.';
     }
 
-    // 5. AI / OpenRouter Failures
-    if (message.contains('openrouter') || 
+    // 5. AI Engine Failures & High Demand
+    if (message.contains('503') ||
+        message.contains('high demand') ||
+        message.contains('model_unavailable') ||
+        message.contains('unavailable') ||
+        message.contains('openrouter') || 
         message.contains('ai engine') || 
         message.contains('openai') ||
         message.contains('gpt') ||
         message.contains('gemma') ||
         message.contains('gemini')) {
+      if (message.contains('503') || message.contains('high demand') || message.contains('unavailable')) {
+        return 'The AI engine is currently experiencing high demand. Please try again in a few moments.';
+      }
       return 'The AI engine is temporarily busy. Please try generating your tracker again in a few seconds.';
     }
 

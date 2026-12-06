@@ -9,13 +9,13 @@ class GlassContainer extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
 
   const GlassContainer({
-    Key? key,
+    super.key,
     required this.child,
     this.blur = 15,
     this.opacity = 0.1,
     this.borderRadius = 20,
     this.padding,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {

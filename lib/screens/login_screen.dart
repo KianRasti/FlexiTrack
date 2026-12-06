@@ -11,7 +11,7 @@ import '../services/auth_service.dart';
 import '../utils/error_mapper.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -478,7 +478,7 @@ class _LoginScreenState extends State<LoginScreen> {
             onTap: () async {
               final url = Uri.parse('https://kianrasti.github.io/FlexiTrackTerms_Privacy/');
               if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-                if (context.mounted) {
+                if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Could not open Terms & Privacy Policy.')),
                   );

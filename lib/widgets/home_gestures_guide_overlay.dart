@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/theme.dart';
 import '../screens/onboarding_screen.dart';
+import '../screens/agent_copilot_screen.dart';
 
 class HomeGesturesGuideOverlay extends StatefulWidget {
   final VoidCallback onDismiss;
 
   const HomeGesturesGuideOverlay({
-    Key? key,
+    super.key,
     required this.onDismiss,
-  }) : super(key: key);
+  });
 
   static const String prefKey = 'has_seen_home_gestures_guide';
 
@@ -159,9 +160,10 @@ class _HomeGesturesGuideOverlayState extends State<HomeGesturesGuideOverlay>
                         ),
                         child: Row(
                           children: [
-                            _buildTabItem(0, 'Swipe Gestures', Icons.swipe_rounded, colors),
+                            _buildTabItem(0, 'Gestures', Icons.swipe_rounded, colors),
                             _buildTabItem(1, 'Goals & 🏆', Icons.emoji_events_rounded, colors),
-                            _buildTabItem(2, 'AI Insights', Icons.auto_awesome, colors),
+                            _buildTabItem(2, 'Analytics', Icons.insights_rounded, colors),
+                            _buildTabItem(3, 'Felix AI ⚡', Icons.auto_awesome, colors),
                           ],
                         ),
                       ),
@@ -245,7 +247,7 @@ class _HomeGesturesGuideOverlayState extends State<HomeGesturesGuideOverlay>
                           title: 'Tracker Architect (+1 🏆)',
                           desc: 'Creating any new custom tracker automatically earns you +1 Trophy on your dashboard.',
                         ),
-                      ] else ...[
+                      ] else if (_selectedTab == 2) ...[
                         _buildFeatureCard(
                           icon: Icons.psychology_rounded,
                           color: Colors.purpleAccent,
@@ -258,6 +260,118 @@ class _HomeGesturesGuideOverlayState extends State<HomeGesturesGuideOverlay>
                           color: Colors.blueAccent,
                           title: 'Flexible Time Period Filters',
                           desc: 'Switch between 7D, 30D, 90D, or All-time to evaluate short-term consistency and long-term health transformations.',
+                        ),
+                      ] else ...[
+                        // Dedicated Felix AI Showcase Tab
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: isDark
+                                  ? [
+                                      const Color(0xFF2E1B4E),
+                                      const Color(0xFF1B2347),
+                                    ]
+                                  : [
+                                      Colors.purple.shade50,
+                                      Colors.indigo.shade50,
+                                    ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: colors.primary.withValues(alpha: 0.35),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: colors.primary.withValues(alpha: 0.2),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(Icons.smart_toy_rounded, color: colors.primary, size: 22),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Meet Felix — AI Habit Co-Pilot',
+                                          style: TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: colors.onSurface,
+                                            letterSpacing: -0.2,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Your intelligent personal habit architect',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              _buildFeatureCard(
+                                icon: Icons.architecture_rounded,
+                                color: Colors.purpleAccent,
+                                title: 'Conversational Habit Architect',
+                                desc: 'Tell Felix: "Create a marathon training and sleep tracker", and he builds the full schema, metrics & routines instantly.',
+                              ),
+                              const SizedBox(height: 10),
+                              _buildFeatureCard(
+                                icon: Icons.psychology_rounded,
+                                color: Colors.tealAccent,
+                                title: 'Cross-Habit Correlations',
+                                desc: 'Felix uncovers hidden connections between your activities, sleep duration, mood, and daily momentum.',
+                              ),
+                              const SizedBox(height: 10),
+                              _buildFeatureCard(
+                                icon: Icons.bolt_rounded,
+                                color: Colors.amber,
+                                title: 'Autonomous Action Execution',
+                                desc: 'Log entries, edit schemas, duplicate trackers, or generate deep coaching reviews conversationally.',
+                              ),
+                              const SizedBox(height: 10),
+                              _buildFeatureCard(
+                                icon: Icons.history_edu_rounded,
+                                color: Colors.blueAccent,
+                                title: 'Persistent Memory & Evolution',
+                                desc: 'Felix remembers your personal milestones, target numbers, and constraints across sessions.',
+                              ),
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                onPressed: () {
+                                  _handleDismiss();
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const AgentCopilotScreen()),
+                                  );
+                                },
+                                icon: const Icon(Icons.forum_rounded, size: 16),
+                                label: const Text('Open Felix AI Chat ⚡', style: TextStyle(fontWeight: FontWeight.bold)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: colors.primary,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size.fromHeight(42),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
 
@@ -464,12 +578,11 @@ class _ActionPill extends StatelessWidget {
   final Color color;
 
   const _ActionPill({
-    Key? key,
     required this.icon,
     required this.label,
     required this.desc,
     required this.color,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {

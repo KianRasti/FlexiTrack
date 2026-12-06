@@ -1,8 +1,10 @@
 import 'dart:developer' as developer;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'local_database_service.dart';
 import 'supabase_database_service.dart';
 import '../models/models.dart';
+import '../models/sync_queue.dart';
 
 /// SyncEngine: Bi-directional data sync between local SQLite and Supabase cloud.
 ///
@@ -18,6 +20,164 @@ class SyncEngine {
   final _supabase = Supabase.instance.client;
   final _localDb = LocalDatabaseService.instance;
   final _cloudDb = SupabaseDatabaseService();
+  bool _isDraining = false;
+
+  /// High-speed Batch Shuttle: Drains pending local mutations to Supabase in bulk chunks
+  Future<int> drainOutbox() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || _isDraining) return 0;
+
+    _isDraining = true;
+    int processedCount = 0;
+
+    try {
+      final items = await _localDb.getPendingSyncQueue(limit: 50);
+      if (items.isEmpty) return 0;
+
+      developer.log('BATCH SHUTTLE: Draining ${items.length} queued mutations...', name: 'SyncEngine');
+
+      final List<Map<String, dynamic>> entriesToUpsert = [];
+      final List<String> entryIdsToDelete = [];
+
+      final List<Map<String, dynamic>> trackersToUpsert = [];
+      final List<String> trackerIdsToDelete = [];
+
+      final List<Map<String, dynamic>> categoriesToUpsert = [];
+      final List<String> categoryIdsToDelete = [];
+
+      final List<String> processedItemIds = [];
+
+      for (var item in items) {
+        processedItemIds.add(item.id);
+        switch (item.entityType) {
+          case SyncEntityType.entry:
+            if (item.operation == SyncOperation.delete) {
+              entryIdsToDelete.add(item.entityId);
+            } else {
+              final payload = Map<String, dynamic>.from(item.payload);
+              payload['user_id'] = userId;
+              entriesToUpsert.add(payload);
+            }
+            break;
+          case SyncEntityType.tracker:
+            if (item.operation == SyncOperation.delete) {
+              trackerIdsToDelete.add(item.entityId);
+            } else {
+              final payload = Map<String, dynamic>.from(item.payload);
+              payload['user_id'] = userId;
+              trackersToUpsert.add(payload);
+            }
+            break;
+          case SyncEntityType.category:
+            if (item.operation == SyncOperation.delete) {
+              categoryIdsToDelete.add(item.entityId);
+            } else {
+              final payload = Map<String, dynamic>.from(item.payload);
+              payload['user_id'] = userId;
+              categoriesToUpsert.add(payload);
+            }
+            break;
+        }
+      }
+
+      // Execute batch network calls (Categories -> Trackers -> Entries)
+      if (categoriesToUpsert.isNotEmpty) {
+        await _supabase.from('categories').upsert(categoriesToUpsert);
+      }
+      if (trackersToUpsert.isNotEmpty) {
+        await _supabase.from('trackers').upsert(trackersToUpsert);
+      }
+      if (entriesToUpsert.isNotEmpty) {
+        await _supabase.from('entries').upsert(entriesToUpsert);
+      }
+      if (entryIdsToDelete.isNotEmpty) {
+        await _supabase.from('entries').update({'is_deleted': true}).inFilter('id', entryIdsToDelete);
+      }
+      if (trackerIdsToDelete.isNotEmpty) {
+        await _supabase.from('trackers').delete().inFilter('id', trackerIdsToDelete).eq('user_id', userId);
+      }
+      if (categoryIdsToDelete.isNotEmpty) {
+        await _supabase.from('categories').delete().inFilter('id', categoryIdsToDelete).eq('user_id', userId);
+      }
+
+      // Mark all successfully processed items as deleted from SQLite queue
+      await _localDb.markSyncQueueProcessed(processedItemIds);
+      processedCount = processedItemIds.length;
+      developer.log('BATCH SHUTTLE: Successfully flushed $processedCount mutations in 1 batch cycle.', name: 'SyncEngine');
+
+      // If there are more items, trigger another cycle
+      final remaining = await _localDb.getPendingSyncQueueCount();
+      if (remaining > 0) {
+        drainOutbox();
+      }
+    } catch (e) {
+      developer.log('BATCH SHUTTLE ERROR: $e', name: 'SyncEngine');
+    } finally {
+      _isDraining = false;
+    }
+
+    return processedCount;
+  }
+
+  /// Incremental Delta Sync: only pulls records changed since last sync timestamp
+  Future<bool> pullIncrementalDelta() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
+    try {
+      final lastSyncStr = await _localDb.getMetadata('last_cloud_sync_at');
+      developer.log('DELTA SYNC: Pulling changes since $lastSyncStr...', name: 'SyncEngine');
+
+      // 1. Pull updated categories
+      var catQuery = _supabase.from('categories').select().or('user_id.eq.$userId,user_id.is.null');
+      if (lastSyncStr != null) {
+        catQuery = catQuery.gt('created_at', lastSyncStr);
+      }
+      final catRows = await catQuery;
+      for (var row in catRows) {
+        try {
+          await _localDb.syncCategory(Category.fromMap(row));
+        } catch (_) {}
+      }
+
+      // 2. Pull updated trackers
+      var trkQuery = _supabase.from('trackers').select().eq('user_id', userId);
+      if (lastSyncStr != null) {
+        trkQuery = trkQuery.gt('updated_at', lastSyncStr);
+      }
+      final trkRows = await trkQuery;
+      for (var row in trkRows) {
+        try {
+          await _localDb.syncTracker(Tracker.fromCloudMap(row));
+        } catch (_) {}
+      }
+
+      // 3. Pull updated entries
+      final cloudTrackers = await _localDb.getTrackers();
+      final trackerIds = cloudTrackers.map((t) => t.id).toList();
+      if (trackerIds.isNotEmpty) {
+        var entryQuery = _supabase.from('entries').select().inFilter('tracker_id', trackerIds);
+        if (lastSyncStr != null) {
+          entryQuery = entryQuery.gt('created_at', lastSyncStr);
+        }
+        final entryRows = await entryQuery;
+        for (var row in entryRows) {
+          try {
+            await _localDb.syncEntry(Entry.fromCloudMap(row));
+          } catch (_) {}
+        }
+      }
+
+      // 4. Update sync timestamp in metadata
+      final nowStr = DateTime.now().toIso8601String();
+      await _localDb.setMetadata('last_cloud_sync_at', nowStr);
+      developer.log('DELTA SYNC: Completed. Updated marker to $nowStr', name: 'SyncEngine');
+      return true;
+    } catch (e) {
+      developer.log('DELTA SYNC ERROR: $e', name: 'SyncEngine');
+      return false;
+    }
+  }
 
   /// --- UPGRADE FLOW (Local -> Cloud) ---
   /// Migrates local SQLite trackers and their logs to Supabase.
@@ -125,6 +285,18 @@ class SyncEngine {
       
       // 6. PULL ALL HISTORICAL ENTRIES LAST
       await _pullEntries();
+
+      // 7. Rigid Quest Progress & Trophy Milestones recalculation
+      try {
+        final totalDays = await _localDb.getTotalUniqueLoggedDays();
+        final trophies = await _localDb.getCalculatedTrophyCount();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('cached_quest_active_days', totalDays);
+        await prefs.setInt('cached_trophies', trophies);
+        developer.log('SYNC: Rigid Quest recalculation: $totalDays unique active days, $trophies trophies.', name: 'SyncEngine');
+      } catch (qErr) {
+        developer.log('SYNC WARNING: Could not pre-cache quest metrics: $qErr', name: 'SyncEngine');
+      }
 
       developer.log('SYNC: Merge sync complete.', name: 'SyncEngine');
       return true;

@@ -16,7 +16,7 @@ import '../widgets/flexi_error_ui.dart';
 class LogHistoryScreen extends StatefulWidget {
   final Tracker tracker;
 
-  const LogHistoryScreen({Key? key, required this.tracker}) : super(key: key);
+  const LogHistoryScreen({super.key, required this.tracker});
 
   @override
   State<LogHistoryScreen> createState() => _LogHistoryScreenState();

@@ -7,7 +7,6 @@ import 'dart:developer' as developer;
 import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart'; // for HapticFeedback
-import 'package:intl/intl.dart'; // for DateFormat
 import '../services/database_service.dart';
 import '../models/models.dart';
 import '../models/user_profile.dart';
@@ -30,6 +29,9 @@ class AppState extends ChangeNotifier {
   List<Entry> recentEntries = [];
   List<TrackerAnalysis> overallAnalyses = [];
   bool isLoading = true;
+
+  /// Rigid persistent quest tracking (monotonic unique logged days)
+  int _cachedTotalActiveLoggedDays = 0;
 
   /// Holds the list of apiValues for purchased avatar cosmetics (local cache).
   List<String> unlockedAvatarAssets = [];
@@ -58,7 +60,6 @@ class AppState extends ChangeNotifier {
 
   // Monetization Proxy (New Architecture)
   bool get isPro => _profile?.isPro ?? false;
-  static int get maxTrackersFree => MonetizationService.maxFreeTrackers;
   
   bool get canCreateTracker {
     return true;
@@ -330,6 +331,18 @@ class AppState extends ChangeNotifier {
     return 'https://api.dicebear.com/9.x/avataaars/png?seed=$seed&size=340';
   }
 
+  /// Extracts the seed parameter from a DiceBear avatar URL, or returns a deterministic fallback.
+  static String extractSeedFromAvatarUrl(String url) {
+    try {
+      final uri = Uri.tryParse(url);
+      final seed = uri?.queryParameters['seed'];
+      if (seed != null && seed.isNotEmpty) {
+        return seed;
+      }
+    } catch (_) {}
+    return 'pixel';
+  }
+
   int get dailyStreak {
     int activeLoggedDays = 0;
     if (_profile != null && _profile!.streakCount > 0) {
@@ -343,6 +356,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// Returns the total number of unique calendar days on which the user has actually logged input.
+  /// Rigidly guards against data loss across cold starts, cloud syncs, or network reconnections.
   int get totalActiveLoggedDays {
     final Set<String> uniqueDays = {};
     for (final entry in recentEntries) {
@@ -350,7 +364,9 @@ class AppState extends ChangeNotifier {
       final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
       uniqueDays.add(key);
     }
-    return uniqueDays.length;
+    final inMemoryCount = uniqueDays.length;
+    final profileStreak = _profile?.streakCount ?? 0;
+    return math.max(_cachedTotalActiveLoggedDays, math.max(inMemoryCount, profileStreak));
   }
 
   String getDisplayName() {
@@ -705,13 +721,23 @@ class AppState extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('cached_trophies', total);
       
-      // Sync to Supabase cloud if signed in
+      // Sync to Supabase cloud if signed in (direct update + RPC fallback)
       final currentUser = Supabase.instance.client.auth.currentUser;
       if (currentUser != null && !currentUser.isAnonymous) {
-        await Supabase.instance.client
-            .from('profiles')
-            .update({'trophy_count': total})
-            .eq('id', currentUser.id);
+        try {
+          await Supabase.instance.client
+              .from('profiles')
+              .update({'trophy_count': total})
+              .eq('id', currentUser.id);
+        } catch (_) {
+          try {
+            await Supabase.instance.client.rpc('sync_user_gamification', params: {
+              'p_trophy_count': total,
+            });
+          } catch (rpcErr) {
+            developer.log('RPC trophy sync warning: $rpcErr', name: 'AppState');
+          }
+        }
       }
       notifyListeners();
     } catch (e) {
@@ -729,8 +755,14 @@ class AppState extends ChangeNotifier {
       _lastAnalysisTime = DateTime.tryParse(lastAnalysisRaw);
     }
     _userNameFallback = prefs.getString('userName') ?? 'Guest User';
-    userAvatar =
-        prefs.getString('userAvatar') ?? _randomAvatarUrl();
+    
+    final storedAvatar = prefs.getString('userAvatar');
+    if (storedAvatar != null && storedAvatar.isNotEmpty) {
+      userAvatar = storedAvatar;
+    } else {
+      userAvatar = _randomAvatarUrl();
+      await prefs.setString('userAvatar', userAvatar);
+    }
     userStatus = prefs.getString('userStatus') ?? 'Data Enthusiast';
 
     notificationsEnabled = prefs.getBool('notificationsEnabled') ?? true;
@@ -745,6 +777,10 @@ class AppState extends ChangeNotifier {
     customizeNotifClicked = prefs.getInt('customizeNotifClicked') ?? 0;
     exportJsonClicked = prefs.getInt('exportJsonClicked') ?? 0;
 
+    // Load cached gamification metrics for instant offline UI reactivity
+    final localTrophies = prefs.getInt('cached_trophies') ?? 0;
+    _cachedTotalActiveLoggedDays = prefs.getInt('cached_quest_active_days') ?? 0;
+
     final savedAvatarStateStr = prefs.getString('avatarState');
     Map<String, dynamic>? savedAvatarState;
     if (savedAvatarStateStr != null) {
@@ -752,15 +788,20 @@ class AppState extends ChangeNotifier {
         savedAvatarState = jsonDecode(savedAvatarStateStr) as Map<String, dynamic>;
       } catch (_) {}
     }
-    if (_profile == null) {
-      _profile = UserProfile(
-        id: Supabase.instance.client.auth.currentUser?.id ?? 'local_user',
-        displayName: _userNameFallback,
-        avatarUrl: userAvatar,
-        avatarState: savedAvatarState,
-        lastAnalysisReset: DateTime.now(),
-      );
+    if (savedAvatarState == null) {
+      final seed = extractSeedFromAvatarUrl(userAvatar);
+      savedAvatarState = {'seed': seed};
+      await prefs.setString('avatarState', jsonEncode(savedAvatarState));
     }
+    _profile ??= UserProfile(
+      id: Supabase.instance.client.auth.currentUser?.id ?? 'local_user',
+      displayName: _userNameFallback,
+      avatarUrl: userAvatar,
+      avatarState: savedAvatarState,
+      lastAnalysisReset: DateTime.now(),
+      trophyCount: localTrophies,
+      streakCount: _cachedTotalActiveLoggedDays,
+    );
 
     notifyListeners();
   }
@@ -1035,20 +1076,32 @@ class AppState extends ChangeNotifier {
     categories = [];
     recentEntries = [];
     overallAnalyses = [];
-    _profile = null;
+    _userNameFallback = 'Guest User';
+    userAvatar = _randomAvatarUrl();
+    userStatus = 'Data Enthusiast';
+    final seed = extractSeedFromAvatarUrl(userAvatar);
+    final initialAvatarState = {'seed': seed};
+    _profile = UserProfile(
+      id: 'local_user',
+      displayName: _userNameFallback,
+      avatarUrl: userAvatar,
+      avatarState: initialAvatarState,
+      lastAnalysisReset: DateTime.now(),
+    );
     waitlistSignups = 0;
     abandonedAtLimit = 0;
     feedbackCount = 0;
     hasJoinedWaitlist = false;
-    _userNameFallback = 'Guest User';
-    userAvatar = _randomAvatarUrl();
-    userStatus = 'Data Enthusiast';
     notificationsEnabled = true;
     adsWatchedByFeature = {
       'extra_tracker_slot': 0,
       'custom_notification': 0,
       'ai_analysis_bypass': 0,
     };
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('userAvatar', userAvatar);
+      prefs.setString('avatarState', jsonEncode(initialAvatarState));
+    }).catchError((_) {});
     notifyListeners();
   }
 
@@ -1115,6 +1168,18 @@ class AppState extends ChangeNotifier {
     recentEntries = await _db.getRecentEntries();
     overallAnalyses = await _db.getOverallAnalyses();
 
+    // Rigid Quest Data Sync: Read total unique logged days directly from SQLite
+    try {
+      final dbDays = await _db.getTotalUniqueLoggedDays();
+      if (dbDays > _cachedTotalActiveLoggedDays) {
+        _cachedTotalActiveLoggedDays = dbDays;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('cached_quest_active_days', _cachedTotalActiveLoggedDays);
+      }
+    } catch (e) {
+      developer.log('Error refreshing unique logged days: $e', name: 'AppState');
+    }
+
     await deduplicateCategories();
     await fetchActiveQuestsAchievements();
     await syncTrophyCount();
@@ -1130,15 +1195,32 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> saveAnalysisResult(Map<String, dynamic> analysisData) async {
+  Future<TrackerAnalysis> saveAnalysisResult(
+    Map<String, dynamic> analysisData, {
+    String type = 'period',
+    String? timeRange,
+  }) async {
+    final Map<String, dynamic> enrichedData = Map<String, dynamic>.from(analysisData);
+    enrichedData['analysis_type'] = type;
+    if (timeRange != null) {
+      enrichedData['time_range'] = timeRange;
+    }
     final analysis = TrackerAnalysis(
       id: const Uuid().v4(),
       trackerId: 'OVERALL',
-      analysisData: jsonEncode(analysisData),
+      analysisData: jsonEncode(enrichedData),
       createdAt: DateTime.now(),
     );
     await _db.saveOverallAnalysis(analysis);
-    await fetchData();
+    overallAnalyses = await _db.getOverallAnalyses();
+    notifyListeners();
+    return analysis;
+  }
+
+  Future<void> deleteOverallAnalysis(String id) async {
+    await _db.deleteOverallAnalysis(id);
+    overallAnalyses = await _db.getOverallAnalyses();
+    notifyListeners();
   }
 
   Future<void> consumeAnalysisToken() async {
@@ -1361,7 +1443,6 @@ class AppState extends ChangeNotifier {
           }
           await fetchTrackerAchievements(trackerId);
           await fetchActiveQuestsAchievements();
-          await syncTrophyCount();
         }
       } catch (e) {
         developer.log('Error evaluating achievements: $e', name: 'AppState');
@@ -1434,6 +1515,19 @@ class AppState extends ChangeNotifier {
         }
       }
 
+      // Recalculate & cache rigid Quest Progress
+      try {
+        final updatedDays = await _db.getTotalUniqueLoggedDays();
+        if (updatedDays > _cachedTotalActiveLoggedDays) {
+          _cachedTotalActiveLoggedDays = updatedDays;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setInt('cached_quest_active_days', _cachedTotalActiveLoggedDays);
+        }
+      } catch (_) {}
+
+      // Always sync trophy count (including Quest stage milestone trophies: totalDays ~/ 7)
+      await syncTrophyCount();
+
       notifyListeners();
 
       // Log Telemetry Event
@@ -1463,6 +1557,10 @@ class AppState extends ChangeNotifier {
       await fetchData(); // Rollback local state
       rethrow;
     }
+  }
+
+  Future<void> updateTracker(Tracker updated) async {
+    await _updateTrackerInStateAndDb(updated);
   }
 
   // ── Gamification Methods ───────────────────────────────────────────────────
@@ -1550,21 +1648,6 @@ class AppState extends ChangeNotifier {
   /// • Flex tracker log → +1 coin, capped at 5 per calendar day.
   /// • All daily Core trackers completed → Jackpot once per calendar day.
   ///   Jackpot formula: 10 + (coreTrackers.length * 3)
-  int _getWeekOfYear(DateTime date) {
-    final dayOfYear = int.parse(DateFormat("D").format(date));
-    return ((dayOfYear - date.weekday + 10) / 7).floor();
-  }
-
-  /// Called after every [logDailyEntry]. Determines and awards coins.
-  ///
-  /// Rules:
-  /// • Flex tracker log → +1 coin, capped at 5 per calendar day.
-  /// • Focus log → + (2 + focusTrackers.length) coins on first completion today.
-  /// • All daily Focus trackers completed → Daily Jackpot (10 + focusTrackers.length * 3) once per day.
-  /// • Weekly Focus target 100% completed → Weekly Jackpot (50 + focusTrackers.length * 15) once per week.
-  Future<void> _evaluateAndAwardCoins(String trackerId) async {
-    // Deprecated: Handled by database / local service achievements evaluation
-  }
 
   /// The most recent jackpot amount (non-zero means celebrate).
   /// UI reads this once and then clears it via [clearJackpot].
@@ -1732,6 +1815,13 @@ class AppState extends ChangeNotifier {
 
     try {
       await _db.deleteEntry(id);
+      try {
+        final updatedDays = await _db.getTotalUniqueLoggedDays();
+        _cachedTotalActiveLoggedDays = updatedDays;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('cached_quest_active_days', _cachedTotalActiveLoggedDays);
+      } catch (_) {}
+      await syncTrophyCount();
     } catch (e) {
       developer.log('Failed to delete entry: $e', name: 'AppState');
       recentEntries = previousEntries;

@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../providers/app_state.dart';
 import '../models/models.dart';
@@ -16,7 +17,26 @@ class TelemetryService {
   factory TelemetryService() => _instance;
   TelemetryService._internal();
 
-  static const String _appVersion = '2.0.0-beta.1';
+  /// Resolved once from the installed package manifest, then cached.
+  ///
+  /// Previously a hardcoded constant, which silently drifted out of sync with
+  /// `pubspec.yaml` and mislabelled every event. Reading it from PackageInfo
+  /// means it can never go stale again.
+  static String? _cachedAppVersion;
+
+  /// Returns e.g. `2.0.0+34` (versionName + versionCode) so analytics can be
+  /// filtered by both release and build.
+  static Future<String> _appVersionString() async {
+    if (_cachedAppVersion != null) return _cachedAppVersion!;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      _cachedAppVersion = '${info.version}+${info.buildNumber}';
+    } catch (e) {
+      developer.log('Could not resolve app version: $e', name: 'Telemetry');
+      _cachedAppVersion = 'unknown';
+    }
+    return _cachedAppVersion!;
+  }
 
   String? get _userId => Supabase.instance.client.auth.currentUser?.id;
 
@@ -34,7 +54,7 @@ class TelemetryService {
       await Supabase.instance.client.from('pulse_telemetry').insert({
         'user_id': userId,
         'platform': Platform.operatingSystem,
-        'app_version': _appVersion,
+        'app_version': await _appVersionString(),
         'event_type': eventType,
         'event_payload': payload ?? {},
       });

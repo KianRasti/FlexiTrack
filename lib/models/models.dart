@@ -643,7 +643,7 @@ class Entry {
     this.systemCreatedAt,
   });
 
-  DateTime get effectiveInputDate => systemCreatedAt ?? createdAt;
+  DateTime get effectiveInputDate => createdAt;
 
   /// Reads from local SQLite map
   factory Entry.fromMap(Map<String, dynamic> map) {
@@ -668,7 +668,7 @@ class Entry {
       trackerId: map['tracker_id'],
       values: parsedValues,
       createdAt: DateTime.parse(map['created_at']),
-      systemCreatedAt: sysCreatedAt,
+      systemCreatedAt: sysCreatedAt ?? DateTime.parse(map['created_at']),
     );
   }
 
@@ -690,13 +690,15 @@ class Entry {
       sysCreatedAt = DateTime.tryParse(rawSystemCreatedAt.toString());
     }
 
+    final parsedCreatedAt = DateTime.parse(
+        map['created_at'] ?? DateTime.now().toIso8601String());
+
     return Entry(
       id: (map['id'] ?? const Uuid().v4()).toString(),
       trackerId: (map['tracker_id'] ?? '').toString(),
       values: parsedValues,
-      createdAt: DateTime.parse(
-          map['created_at'] ?? DateTime.now().toIso8601String()),
-      systemCreatedAt: sysCreatedAt,
+      createdAt: parsedCreatedAt,
+      systemCreatedAt: sysCreatedAt ?? parsedCreatedAt,
     );
   }
 
@@ -707,7 +709,7 @@ class Entry {
       'tracker_id': trackerId,
       'data': jsonEncode(values),
       'created_at': createdAt.toIso8601String(),
-      'system_created_at': (systemCreatedAt ?? DateTime.now()).toIso8601String(),
+      'system_created_at': (systemCreatedAt ?? createdAt).toIso8601String(),
     };
   }
 
@@ -718,6 +720,7 @@ class Entry {
       'tracker_id': trackerId,
       'data': values,
       'created_at': createdAt.toIso8601String(),
+      'system_created_at': (systemCreatedAt ?? createdAt).toIso8601String(),
     };
   }
 }

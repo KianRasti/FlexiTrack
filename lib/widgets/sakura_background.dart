@@ -6,10 +6,10 @@ class SakuraBackground extends StatelessWidget {
   final bool isEnabled;
 
   const SakuraBackground({
-    Key? key,
+    super.key,
     required this.child,
     this.isEnabled = true,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -121,13 +121,13 @@ class SakuraCardBackground extends StatelessWidget {
   final BorderRadius? borderRadius;
 
   const SakuraCardBackground({
-    Key? key,
+    super.key,
     required this.child,
     this.isEnabled = true,
     this.flowerColor,
     this.stamenColor,
     this.borderRadius,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {

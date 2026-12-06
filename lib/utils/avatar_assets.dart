@@ -55,7 +55,6 @@ class AvatarLibrary {
   ];
 
   static const List<AvatarAsset> clothing = [
-    AvatarAsset(apiValue: 'cyber_hoodie_01', label: 'Neon Cyber-Hoodie'),
     AvatarAsset(apiValue: 'hoodie', label: 'Hoodie'),
     AvatarAsset(apiValue: 'blazerAndShirt', label: 'Blazer', isPremium: true, isProExclusive: true),
     AvatarAsset(apiValue: 'blazerAndSweater', label: 'Blazer Sweater', isPremium: true, isProExclusive: true),

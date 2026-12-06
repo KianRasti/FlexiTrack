@@ -34,6 +34,7 @@ class PurchasesService {
   }
 
   static Future<void> bindUser(String userId) async {
+    invalidatePriceCache();
     try {
       await Purchases.logIn(userId);
     } catch (e) {
@@ -42,12 +43,63 @@ class PurchasesService {
   }
 
   static Future<void> unbindUser() async {
+    invalidatePriceCache();
     try {
       await Purchases.logOut();
     } catch (e) {
       debugPrint("Error logging out of RevenueCat: $e");
     }
   }
+
+  static String? _cachedProPriceString;
+
+  /// Drops the cached price string. The price is region- and store-account
+  /// specific, so a cached value goes stale when the user signs in or out, and
+  /// when the store's price or the user's billing region changes mid-session.
+  /// Without this the app keeps showing the old currency/amount until restart.
+  static void invalidatePriceCache() {
+    _cachedProPriceString = null;
+  }
+
+  /// Fetches the dynamic localized price from RevenueCat for the user's region / store currency.
+  /// Unifies pricing display across the entire app so changes in RevenueCat or Google Play Console
+  /// immediately reflect without code updates or hardcoded strings.
+  static Future<String> getProPriceString() async {
+    if (_cachedProPriceString != null) {
+      return _cachedProPriceString!;
+    }
+    try {
+      final offerings = await Purchases.getOfferings();
+      final currentOffering = offerings.current;
+      if (currentOffering != null) {
+        // Try monthly package first
+        final monthly = currentOffering.monthly;
+        if (monthly != null) {
+          final price = monthly.storeProduct.priceString;
+          _cachedProPriceString = '$price/mo';
+          return _cachedProPriceString!;
+        }
+        // Try annual package or default package if monthly isn't explicitly configured
+        final annual = currentOffering.annual;
+        if (annual != null) {
+          _cachedProPriceString = '${annual.storeProduct.priceString}/yr';
+          return _cachedProPriceString!;
+        }
+        final available = currentOffering.availablePackages;
+        if (available.isNotEmpty) {
+          _cachedProPriceString = available.first.storeProduct.priceString;
+          return _cachedProPriceString!;
+        }
+      }
+    } catch (e) {
+      debugPrint("PurchasesService: Error fetching localized price: $e");
+    }
+    // Return empty string or generic indicator if store is temporarily offline/unreachable
+    return _cachedProPriceString ?? '';
+  }
+
+  /// Synchronous getter if price is already cached
+  static String? get cachedProPriceString => _cachedProPriceString;
 }
 
 Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSuccess) async {
@@ -59,13 +111,18 @@ Future<void> _executePaywallPresentation(BuildContext context, VoidCallback onSu
     final isUserPro = customerInfo.entitlements.all["pro"]?.isActive == true;
 
     if (isUserPro) {
+      // A purchase can change the effective price surface (intro offer ends,
+      // plan switches), so drop the cached price string.
+      PurchasesService.invalidatePriceCache();
       // Update your local state immediately
       if (context.mounted) {
         Provider.of<AppState>(context, listen: false).toggleProStatus(true);
       }
       
       // Sync status to Supabase backend & migrate offline trackers
-      _syncPurchaseToSupabase(context);
+      if (context.mounted) {
+        _syncPurchaseToSupabase(context);
+      }
 
       // Run the feature they originally tapped
       onSuccess();
@@ -99,12 +156,14 @@ Future<void> _syncPurchaseToSupabase(BuildContext context) async {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user != null && !user.isAnonymous) {
-      developer.log("PURCHASE: Syncing Pro upgrade to Supabase profile", name: "PurchasesService");
-      
-      // 1. Update public.profiles table
-      await client.from('profiles').update({'is_pro': true}).eq('id', user.id);
-      
-      // 2. Trigger data migration (local offline trackers -> cloud)
+      developer.log("PURCHASE: Sync to Supabase - triggering data migration", name: "PurchasesService");
+
+      // We deliberately do NOT write profiles.is_pro from the client.
+      // A client cannot verify a purchase, and the column is not client-writable
+      // (revoked in migration 011). The RevenueCat webhook is the single source
+      // of truth for is_pro because it runs with the service role.
+
+      // Trigger data migration (local offline trackers -> cloud)
       final syncEngine = SyncEngine();
       await syncEngine.executeUpgrade(user.id);
       

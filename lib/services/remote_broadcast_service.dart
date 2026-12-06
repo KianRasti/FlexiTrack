@@ -151,6 +151,7 @@ class RemoteBroadcastService {
 
   void _listenForRealtimeBroadcasts(BuildContext context, AppState appState) {
     try {
+      _broadcastChannel?.unsubscribe();
       _broadcastChannel = _supabase.channel('public:system_broadcasts').onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',
@@ -620,5 +621,6 @@ class RemoteBroadcastService {
 
   void dispose() {
     _broadcastChannel?.unsubscribe();
+    _broadcastChannel = null;
   }
 }

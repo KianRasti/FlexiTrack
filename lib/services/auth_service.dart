@@ -25,10 +25,36 @@ class AuthService {
       // 1. Wipe Supabase Auth Session
       await _supabase.auth.signOut();
 
-      // 2. Wipe Local Preferences (isPro, tier, etc)
+      // 2. Wipe Local Preferences (isPro, tier, etc) while preserving device-level install flags
       final prefs = await SharedPreferences.getInstance();
+      final legalAccepted = prefs.getBool('legal_accepted') ?? true;
+      final hasChosenTheme = prefs.getBool('has_chosen_initial_theme') ?? true;
+      final hasPromptedName = prefs.getBool('has_prompted_user_name') ?? true;
+      final isFirstLaunch = prefs.getBool('is_first_launch') ?? false;
+      final savedTheme = prefs.getString('theme') ?? prefs.getString('app_theme');
+      final deviceRegistered = prefs.getBool('device_registered');
+      final waitlistJoined = prefs.getBool('waitlist_joined');
+      final notifsEnabled = prefs.getBool('notificationsEnabled') ?? true;
+
       await prefs.clear(); 
       developer.log('AUTH: Local Preferences cleared.', name: 'AuthService');
+
+      // Restore device-level installation flags
+      await prefs.setBool('legal_accepted', legalAccepted);
+      await prefs.setBool('has_chosen_initial_theme', hasChosenTheme);
+      await prefs.setBool('has_prompted_user_name', hasPromptedName);
+      await prefs.setBool('is_first_launch', isFirstLaunch);
+      await prefs.setBool('notificationsEnabled', notifsEnabled);
+      if (savedTheme != null) {
+        await prefs.setString('theme', savedTheme);
+        await prefs.setString('app_theme', savedTheme);
+      }
+      if (deviceRegistered != null) {
+        await prefs.setBool('device_registered', deviceRegistered);
+      }
+      if (waitlistJoined != null) {
+        await prefs.setBool('waitlist_joined', waitlistJoined);
+      }
 
       // 3. Wipe Local SQLite Database
       await LocalDatabaseService.instance.wipeDatabase();
@@ -45,6 +71,9 @@ class AuthService {
       await TelemetryService().logEvent('anonymous_session_started');
       developer.log('AUTH: New anonymous session created.', name: 'AuthService');
 
+      // 6. Reload baseline categories & data for anonymous session
+      await appState.fetchData();
+
     } catch (e) {
       developer.log('AUTH ERROR during sign-out: $e', name: 'AuthService');
       rethrow;
@@ -60,57 +89,27 @@ class AuthService {
       final user = _supabase.auth.currentUser;
       final bool isAnonymous = user?.isAnonymous ?? true;
 
-      // 1. If authenticated user, delete cloud records
+      // 1. Registered users: the SERVER owns deletion.
+      //
+      // A client cannot remove its own row from auth.users - that requires the
+      // service role. So this method used to delete the user's data rows and
+      // sign out, which left the account record (email, identity) sitting in
+      // auth.users, orphaned but retained. That is not account deletion, and
+      // Play requires apps offering sign-up to offer real account deletion.
+      //
+      // The delete-account edge function cascades the data AND removes the auth
+      // user, taking the caller's identity from their verified JWT - the request
+      // body carries no user id, so nobody can delete anyone else's account.
       if (user != null && !isAnonymous) {
-        try {
-          // Fetch user's trackers to cascade-delete dependent records
-          final trackersResponse = await _supabase
-              .from('trackers')
-              .select('id')
-              .eq('user_id', user.id);
-          final trackerIds = (trackersResponse as List)
-              .map((e) => e['id'] as String)
-              .toList();
-
-          if (trackerIds.isNotEmpty) {
-            try {
-              await _supabase.from('entries').delete().inFilter('tracker_id', trackerIds);
-            } catch (e) {
-              developer.log('AUTH: Note deleting entries: $e', name: 'AuthService');
-            }
-            try {
-              await _supabase.from('tracker_goals').delete().inFilter('tracker_id', trackerIds);
-            } catch (e) {
-              developer.log('AUTH: Note deleting tracker_goals: $e', name: 'AuthService');
-            }
-            try {
-              await _supabase.from('tracker_achievements').delete().inFilter('tracker_id', trackerIds);
-            } catch (e) {
-              developer.log('AUTH: Note deleting tracker_achievements: $e', name: 'AuthService');
-            }
-            try {
-              await _supabase.from('trackers').delete().eq('user_id', user.id);
-            } catch (e) {
-              developer.log('AUTH: Note deleting trackers: $e', name: 'AuthService');
-            }
-          }
-
-          // Delete user shop purchases
-          try {
-            await _supabase.from('user_purchases').delete().eq('user_id', user.id);
-          } catch (e) {
-            developer.log('AUTH: Note deleting user_purchases: $e', name: 'AuthService');
-          }
-
-          // Delete profile row
-          try {
-            await _supabase.from('profiles').delete().eq('id', user.id);
-          } catch (e) {
-            developer.log('AUTH: Note deleting profiles: $e', name: 'AuthService');
-          }
-        } catch (e) {
-          developer.log('AUTH: Cloud data cleanup exception: $e', name: 'AuthService');
+        final res = await _supabase.functions.invoke('delete-account');
+        if (res.status != 200) {
+          developer.log(
+            'AUTH: delete-account failed (${res.status}): ${res.data}',
+            name: 'AuthService',
+          );
+          throw 'Account deletion failed (${res.status}). Please try again.';
         }
+        developer.log('AUTH: Server confirmed account + data deletion', name: 'AuthService');
       }
 
       // 2. Sign out of Supabase
@@ -120,9 +119,25 @@ class AuthService {
         developer.log('AUTH: SignOut error: $e', name: 'AuthService');
       }
 
-      // 3. Clear local storage & database
+      // 3. Clear local storage & database while preserving device-level install flags
       final prefs = await SharedPreferences.getInstance();
+      final legalAccepted = prefs.getBool('legal_accepted') ?? true;
+      final hasChosenTheme = prefs.getBool('has_chosen_initial_theme') ?? true;
+      final hasPromptedName = prefs.getBool('has_prompted_user_name') ?? true;
+      final isFirstLaunch = prefs.getBool('is_first_launch') ?? false;
+      final savedTheme = prefs.getString('theme') ?? prefs.getString('app_theme');
+
       await prefs.clear();
+
+      await prefs.setBool('legal_accepted', legalAccepted);
+      await prefs.setBool('has_chosen_initial_theme', hasChosenTheme);
+      await prefs.setBool('has_prompted_user_name', hasPromptedName);
+      await prefs.setBool('is_first_launch', isFirstLaunch);
+      if (savedTheme != null) {
+        await prefs.setString('theme', savedTheme);
+        await prefs.setString('app_theme', savedTheme);
+      }
+
       await LocalDatabaseService.instance.wipeDatabase();
       await NotificationService().cancelAllNotifications();
 

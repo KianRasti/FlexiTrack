@@ -36,7 +36,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String _activeCategory = 'Hair & Hats'; 
   String _shopFilter = 'all'; // 'all', 'owned', 'shop', 'pro'
-  Map<String, String> _avatarState = {
+  final Map<String, String> _avatarState = {
     'seed': 'default',
     'skinColor': 'edb98a',
     'hairColor': '2c1b18',
@@ -64,17 +64,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _currentAvatar = appState.userAvatar;
     _picker = ImagePicker();
 
-    // Load existing state or initialize with random seed
+    // Load existing state or initialize with seed matching current avatar
     if (appState.profile?.avatarState != null && appState.profile!.avatarState!.isNotEmpty) {
-      _avatarState.addAll(Map<String, String>.from(appState.profile!.avatarState!));
+      _avatarState.addAll(Map<String, String>.from(
+        appState.profile!.avatarState!.map((k, v) => MapEntry(k, v.toString())),
+      ));
       
       // Sanitize legacy invalid values
       if (_avatarState['top'] == 'winterHat01') {
         _avatarState['top'] = 'winterHat1';
       }
     } else {
-      // Random Initialization for new users
-      _avatarState['seed'] = DateTime.now().millisecondsSinceEpoch.toString();
+      _avatarState['seed'] = AppState.extractSeedFromAvatarUrl(_currentAvatar);
     }
 
     // Refresh server shop catalog when Profile screen opens
@@ -138,19 +139,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             isCustom: true,
             customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_visor_02.svg',
             layerPriority: 6,
-          ));
-        } else if (value == 'cyber_hoodie_01') {
-          equippedCustoms.add(ShopItem(
-            id: 'cyber_hoodie_01',
-            assetCategory: 'clothing',
-            assetVariantId: 'cyber_hoodie_01',
-            name: 'Neon Cyber-Hoodie',
-            priceCoins: 0,
-            isProExclusive: false,
-            createdAt: DateTime.now(),
-            isCustom: true,
-            customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_hoodie_01.svg',
-            layerPriority: 3,
           ));
         } else if (value == 'cyber_beanie_01') {
           equippedCustoms.add(ShopItem(
@@ -328,7 +316,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _handleSave(AppState appState, BuildContext context) async {
+  Future<void> _handleSave(AppState appState) async {
     final name = _displayNameController.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -448,48 +436,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  int _calculateStreak(AppState appState) {
-    if (appState.recentEntries.isEmpty) return 0;
-
-    final dates = appState.recentEntries.map((e) => e.createdAt).toList();
-    dates.sort((a, b) => b.compareTo(a));
-
-    int streak = 0;
-    DateTime now = DateTime.now();
-    DateTime today = DateTime(now.year, now.month, now.day);
-    DateTime yesterday = today.subtract(const Duration(days: 1));
-
-    final uniqueDates = dates
-        .map((d) {
-          final localD = d.toLocal();
-          return '${localD.year}-${localD.month}-${localD.day}';
-        })
-        .toSet();
-
-    DateTime checkDate;
-    if (uniqueDates.contains('${today.year}-${today.month}-${today.day}')) {
-      checkDate = today;
-    } else if (uniqueDates.contains(
-      '${yesterday.year}-${yesterday.month}-${yesterday.day}',
-    )) {
-      checkDate = yesterday;
-    } else {
-      return 0;
-    }
-
-    while (true) {
-      if (uniqueDates.contains(
-        '${checkDate.year}-${checkDate.month}-${checkDate.day}',
-      )) {
-        streak++;
-        checkDate = checkDate.subtract(const Duration(days: 1));
-      } else {
-        break;
-      }
-    }
-
-    return streak;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -576,7 +522,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (_isEditing)
             TextButton(
               onPressed: () {
-                _handleSave(appState, context);
+                _handleSave(appState);
               },
               child: Text(
                 'Save',
@@ -678,8 +624,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             color: isDark ? Colors.grey[800] : Colors.grey[200],
                             child: _currentAvatar.isNotEmpty && File(_currentAvatar).existsSync()
                                 ? Image.file(File(_currentAvatar), fit: BoxFit.cover)
-                                : (_currentAvatar.isNotEmpty && !_currentAvatar.contains('dicebear.com') && _currentAvatar.startsWith('http'))
-                                    ? Image.network(_currentAvatar, fit: BoxFit.cover)
+                                : (!_isEditing && _getEquippedCustomItems(appState).isEmpty && _currentAvatar.isNotEmpty && (_currentAvatar.startsWith('http://') || _currentAvatar.startsWith('https://')))
+                                    ? Image.network(
+                                        _currentAvatar,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (context, error, stackTrace) => CustomAvatarRenderer(
+                                          avatarState: (displayProfile?.avatarState != null && displayProfile!.avatarState!.isNotEmpty)
+                                              ? Map<String, String>.from(displayProfile.avatarState!.map((k, v) => MapEntry(k, v.toString())))
+                                              : _avatarState,
+                                          equippedCustomItems: _getEquippedCustomItems(appState),
+                                          size: 96,
+                                        ),
+                                      )
                                     : CustomAvatarRenderer(
                                         avatarState: (displayProfile?.avatarState != null && displayProfile!.avatarState!.isNotEmpty)
                                             ? Map<String, String>.from(displayProfile.avatarState!.map((k, v) => MapEntry(k, v.toString())))
@@ -903,19 +859,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_visor_02.svg',
                                   layerPriority: 6,
                                 );
-                              } else if (asset.apiValue == 'cyber_hoodie_01') {
-                                customShopItem = ShopItem(
-                                  id: 'cyber_hoodie_01',
-                                  assetCategory: 'clothing',
-                                  assetVariantId: 'cyber_hoodie_01',
-                                  name: 'Neon Cyber-Hoodie',
-                                  priceCoins: 0,
-                                  isProExclusive: false,
-                                  createdAt: DateTime.now(),
-                                  isCustom: true,
-                                  customSvgUrl: 'https://xpcrkseelgwcbfqzkjzm.supabase.co/storage/v1/object/public/shop_items/item_cyber_hoodie_01.svg',
-                                  layerPriority: 3,
-                                );
                               } else if (asset.apiValue == 'cyber_beanie_01') {
                                 customShopItem = ShopItem(
                                   id: 'cyber_beanie_01',
@@ -1137,7 +1080,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () => _handleSave(appState, context),
+                            onPressed: () => _handleSave(appState),
                             icon: const Icon(Icons.check_circle_outline),
                             label: const Text('Save Profile'),
                             style: ElevatedButton.styleFrom(

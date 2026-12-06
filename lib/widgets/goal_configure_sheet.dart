@@ -11,12 +11,12 @@ class GoalConfigureSheet extends StatefulWidget {
   final Future<void> Function(double goal, double? startGoal, String activityType, int days, String? fieldId, String mode) onConfirm;
 
   const GoalConfigureSheet({
-    Key? key,
+    super.key,
     required this.tracker,
     required this.colors,
     required this.isDark,
     required this.onConfirm,
-  }) : super(key: key);
+  });
 
   @override
   State<GoalConfigureSheet> createState() => _GoalConfigureSheetState();

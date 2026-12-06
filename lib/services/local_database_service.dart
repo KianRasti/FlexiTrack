@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
+import '../models/sync_queue.dart';
 import 'base_database_service.dart';
 
 class LocalDatabaseService implements BaseDatabaseService {
@@ -179,6 +180,32 @@ class LocalDatabaseService implements BaseDatabaseService {
         await db.execute('ALTER TABLE tracker_achievements ADD COLUMN deadline TEXT DEFAULT NULL');
         developer.log('Self-healed column deadline in tracker_achievements table', name: 'Database');
       }
+
+      // Self-heal historical entry timestamps so Quest progress and unique logged days are preserved accurately
+      try {
+        await db.execute('''
+          UPDATE entries 
+          SET system_created_at = created_at 
+          WHERE system_created_at IS NULL 
+             OR substr(system_created_at, 1, 10) != substr(created_at, 1, 10)
+        ''');
+      } catch (_) {}
+
+      // Self-heal and initialize sync_queue outbox table
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS sync_queue (
+          id TEXT PRIMARY KEY,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          operation TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          retry_count INTEGER DEFAULT 0
+        )
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_sync_queue_created ON sync_queue (created_at ASC)
+      ''');
     } catch (e) {
       developer.log('Error verifying/migrating trackers table columns in onOpen: $e', name: 'Database');
     }
@@ -751,14 +778,16 @@ class LocalDatabaseService implements BaseDatabaseService {
   @override
   Future<Entry> addEntry(String trackerId, Map<String, dynamic> values, {DateTime? createdAt}) async {
     final db = await database;
+    final effectiveCreatedAt = createdAt ?? DateTime.now();
     final entry = Entry(
       id: uuid.v4(),
       trackerId: trackerId,
       values: values,
-      createdAt: createdAt ?? DateTime.now(),
+      createdAt: effectiveCreatedAt,
+      systemCreatedAt: effectiveCreatedAt,
     );
     final map = entry.toMap();
-    map['system_created_at'] = DateTime.now().toIso8601String();
+    map['system_created_at'] = effectiveCreatedAt.toIso8601String();
     await db.insert('entries', map);
     return entry;
   }
@@ -860,6 +889,16 @@ class LocalDatabaseService implements BaseDatabaseService {
   }
 
   @override
+  Future<void> deleteOverallAnalysis(String id) async {
+    final db = await database;
+    await db.delete(
+      'overall_analyses',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  @override
   Future<String?> getMetadata(String key) async {
     final db = await database;
     final result = await db.query(
@@ -916,7 +955,9 @@ class LocalDatabaseService implements BaseDatabaseService {
   Future<void> syncEntry(Entry entry) async {
     final db = await database;
     final map = entry.toMap();
-    map['system_created_at'] = (map['system_created_at'] ?? entry.createdAt.toIso8601String());
+    final effectiveDate = entry.systemCreatedAt ?? entry.createdAt;
+    map['system_created_at'] = effectiveDate.toIso8601String();
+    map['created_at'] = entry.createdAt.toIso8601String();
     await db.insert('entries', map, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -941,10 +982,11 @@ class LocalDatabaseService implements BaseDatabaseService {
     await db.insert('tracker_achievements', ach.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  @override
   Future<int> getTotalUniqueLoggedDays() async {
     final db = await database;
     final result = await db.rawQuery('''
-      SELECT COUNT(DISTINCT strftime('%Y-%m-%d', COALESCE(system_created_at, created_at))) as count
+      SELECT COUNT(DISTINCT substr(COALESCE(created_at, system_created_at), 1, 10)) as count
       FROM entries
       WHERE is_deleted = 0
     ''');
@@ -983,11 +1025,6 @@ class LocalDatabaseService implements BaseDatabaseService {
   }) async {
     final db = await database;
     final DateTime goalSetAt = DateTime.now();
-
-    // Ensure the deadline column exists dynamically (safeguard for active live sessions)
-    try {
-      await db.execute('ALTER TABLE tracker_achievements ADD COLUMN deadline TEXT DEFAULT NULL');
-    } catch (_) {}
     
     // Delete existing local achievements for this specific metric/field
     final conditionSuffix = targetFieldId ?? 'consistency';
@@ -1263,8 +1300,8 @@ class LocalDatabaseService implements BaseDatabaseService {
     final entries = await db.query('entries', where: 'id = ?', whereArgs: [entryId]);
     if (entries.isEmpty) return [];
     final entryRow = entries.first;
-    final systemCreatedAtRaw = entryRow['system_created_at'] ?? entryRow['created_at'];
-    final entryCreatedAt = DateTime.parse(systemCreatedAtRaw.toString());
+    final entryCreatedAtRaw = entryRow['created_at'] ?? entryRow['system_created_at'];
+    final entryCreatedAt = DateTime.parse(entryCreatedAtRaw.toString());
     final logDate = DateTime(entryCreatedAt.year, entryCreatedAt.month, entryCreatedAt.day);
 
     // Fetch previous entry
@@ -1272,15 +1309,15 @@ class LocalDatabaseService implements BaseDatabaseService {
       'entries',
       where: 'tracker_id = ? AND id != ? AND is_deleted = 0',
       whereArgs: [trackerId, entryId],
-      orderBy: "COALESCE(system_created_at, created_at) DESC",
+      orderBy: "COALESCE(created_at, system_created_at) DESC",
       limit: 1,
     );
 
     if (prevEntries.isEmpty) {
       currentStreak = 1;
     } else {
-      final prevSystemRaw = prevEntries.first['system_created_at'] ?? prevEntries.first['created_at'];
-      final prevCreatedAt = DateTime.parse(prevSystemRaw.toString());
+      final prevDateRaw = prevEntries.first['created_at'] ?? prevEntries.first['system_created_at'];
+      final prevCreatedAt = DateTime.parse(prevDateRaw.toString());
       final prevDate = DateTime(prevCreatedAt.year, prevCreatedAt.month, prevCreatedAt.day);
       final difference = logDate.difference(prevDate).inDays;
       if (difference == 1) {
@@ -1522,5 +1559,98 @@ class LocalDatabaseService implements BaseDatabaseService {
     final questTrophies = totalDays ~/ 7;
 
     return achTrophies + questTrophies;
+  }
+
+  // ── HIGH-SPEED SYNC QUEUE OUTBOX ───────────────────────────────────────────
+  Future<void> enqueueSync({
+    required SyncEntityType entityType,
+    required String entityId,
+    required SyncOperation operation,
+    required Map<String, dynamic> payload,
+  }) async {
+    try {
+      final db = await database;
+      final item = SyncQueueItem(
+        id: uuid.v4(),
+        entityType: entityType,
+        entityId: entityId,
+        operation: operation,
+        payload: payload,
+        createdAt: DateTime.now(),
+      );
+      await db.insert('sync_queue', {
+        'id': item.id,
+        'entity_type': item.entityType.name,
+        'entity_id': item.entityId,
+        'operation': item.operation.name,
+        'payload': jsonEncode(item.payload),
+        'created_at': item.createdAt.toIso8601String(),
+        'retry_count': item.retryCount,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      developer.log('Enqueued sync mutation for ${item.entityType.name} (${item.operation.name})', name: 'Database');
+    } catch (e) {
+      developer.log('enqueueSync error: $e', name: 'Database');
+    }
+  }
+
+  Future<List<SyncQueueItem>> getPendingSyncQueue({int limit = 50}) async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'sync_queue',
+        orderBy: 'created_at ASC',
+        limit: limit,
+      );
+      return rows.map((row) {
+        return SyncQueueItem(
+          id: row['id'] as String,
+          entityType: SyncEntityType.values.firstWhere((e) => e.name == row['entity_type']),
+          entityId: row['entity_id'] as String,
+          operation: SyncOperation.values.firstWhere((e) => e.name == row['operation']),
+          payload: jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+          createdAt: DateTime.parse(row['created_at'] as String),
+          retryCount: row['retry_count'] as int? ?? 0,
+        );
+      }).toList();
+    } catch (e) {
+      developer.log('getPendingSyncQueue error: $e', name: 'Database');
+      return [];
+    }
+  }
+
+  Future<void> markSyncQueueProcessed(List<String> ids) async {
+    if (ids.isEmpty) return;
+    try {
+      final db = await database;
+      await db.delete(
+        'sync_queue',
+        where: 'id IN (${List.filled(ids.length, '?').join(',')})',
+        whereArgs: ids,
+      );
+    } catch (e) {
+      developer.log('markSyncQueueProcessed error: $e', name: 'Database');
+    }
+  }
+
+  Future<void> incrementSyncQueueRetry(String id) async {
+    try {
+      final db = await database;
+      await db.rawUpdate(
+        'UPDATE sync_queue SET retry_count = retry_count + 1 WHERE id = ?',
+        [id],
+      );
+    } catch (e) {
+      developer.log('incrementSyncQueueRetry error: $e', name: 'Database');
+    }
+  }
+
+  Future<int> getPendingSyncQueueCount() async {
+    try {
+      final db = await database;
+      final res = await db.rawQuery('SELECT COUNT(*) as count FROM sync_queue');
+      return Sqflite.firstIntValue(res) ?? 0;
+    } catch (e) {
+      return 0;
+    }
   }
 }

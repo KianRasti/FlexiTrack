@@ -89,31 +89,30 @@ class CustomAvatarRenderer extends StatelessWidget {
   }
 
   String _sanitizeVariant(String category, String? value) {
-    if (value == null || value == 'blank') return 'blank';
     switch (category) {
       case 'accessories':
         const allowed = {'eyepatch', 'kurt', 'prescription01', 'prescription02', 'round', 'sunglasses', 'wayfarers'};
-        return allowed.contains(value) ? value : 'blank';
+        return (value != null && allowed.contains(value)) ? value : 'blank';
       case 'top':
         const allowed = {'shortFlat', 'shaggyMullet', 'bigHair', 'bob', 'bun', 'curly', 'curvy', 'dreads', 'dreads01', 'dreads02', 'frida', 'frizzle', 'fro', 'froBand', 'hat', 'hijab', 'longButNotTooLong', 'miaWallace', 'shaggy', 'shavedSides', 'shortCurly', 'shortRound', 'shortWaved', 'sides', 'straight01', 'straight02', 'straightAndStrand', 'theCaesar', 'theCaesarAndSidePart', 'turban', 'winterHat1', 'winterHat02', 'winterHat03', 'winterHat04'};
-        return allowed.contains(value) ? value : 'shortFlat';
+        return (value != null && allowed.contains(value)) ? value : 'shortFlat';
       case 'clothing':
         const allowed = {'hoodie', 'blazerAndShirt', 'blazerAndSweater', 'collarAndSweater', 'graphicShirt', 'overall', 'shirtCrewNeck', 'shirtScoopNeck', 'shirtVNeck'};
-        return allowed.contains(value) ? value : 'shirtCrewNeck';
+        return (value != null && allowed.contains(value)) ? value : 'shirtCrewNeck';
       case 'facialHair':
         const allowed = {'beardLight', 'beardMajestic', 'beardMedium', 'moustacheFancy', 'moustacheMagnum'};
-        return allowed.contains(value) ? value : 'blank';
+        return (value != null && allowed.contains(value)) ? value : 'blank';
       case 'eyes':
         const allowed = {'default', 'closed', 'cry', 'eyeRoll', 'happy', 'hearts', 'side', 'squint', 'surprised', 'wink', 'winkWacky', 'xDizzy'};
-        return allowed.contains(value) ? value : 'default';
+        return (value != null && allowed.contains(value)) ? value : 'default';
       case 'eyebrows':
         const allowed = {'default', 'angry', 'angryNatural', 'defaultNatural', 'flatNatural', 'frownNatural', 'raisedExcited', 'raisedExcitedNatural', 'sadConcerned', 'sadConcernedNatural', 'unibrowNatural', 'upDown', 'upDownNatural'};
-        return allowed.contains(value) ? value : 'default';
+        return (value != null && allowed.contains(value)) ? value : 'default';
       case 'mouth':
         const allowed = {'default', 'concerned', 'disbelief', 'eating', 'grimace', 'sad', 'screamOpen', 'serious', 'smile', 'twinkle', 'vomit'};
-        return allowed.contains(value) ? value : 'default';
+        return (value != null && allowed.contains(value)) ? value : 'default';
       default:
-        return value;
+        return value ?? 'default';
     }
   }
 
@@ -122,9 +121,9 @@ class CustomAvatarRenderer extends StatelessWidget {
     final topVal = customCategories.contains('top') ? 'shavedSides' : _sanitizeVariant('top', avatarState['top']);
     final clothingVal = customCategories.contains('clothing') ? 'shirtCrewNeck' : _sanitizeVariant('clothing', avatarState['clothing']);
     final accessoriesVal = customCategories.contains('accessories') ? 'blank' : _sanitizeVariant('accessories', avatarState['accessories']);
-    final eyesVal = customCategories.contains('eyes') ? 'blank' : _sanitizeVariant('eyes', avatarState['eyes']);
-    final eyebrowsVal = customCategories.contains('eyebrows') ? 'blank' : _sanitizeVariant('eyebrows', avatarState['eyebrows']);
-    final mouthVal = customCategories.contains('mouth') ? 'blank' : _sanitizeVariant('mouth', avatarState['mouth']);
+    final eyesVal = customCategories.contains('eyes') ? 'default' : _sanitizeVariant('eyes', avatarState['eyes']);
+    final eyebrowsVal = customCategories.contains('eyebrows') ? 'default' : _sanitizeVariant('eyebrows', avatarState['eyebrows']);
+    final mouthVal = customCategories.contains('mouth') ? 'default' : _sanitizeVariant('mouth', avatarState['mouth']);
     final facialHairVal = customCategories.contains('facialHair') ? 'blank' : _sanitizeVariant('facialHair', avatarState['facialHair']);
 
     final request = DiceBearRequest<DiceBearAvataaarsOptions>(

@@ -17,7 +17,10 @@ import '../services/telemetry_service.dart';
 import 'schema_editor_screen.dart';
 import 'tracker_view_screen.dart';
 import 'trophy_analytics_screen.dart';
-import '../widgets/limit_reached_modal.dart';
+import 'create_tracker_screen.dart';
+import 'login_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'profile_screen.dart';
 import '../services/ad_service.dart';
 import 'dart:developer' as developer;
 import '../utils/error_mapper.dart';
@@ -31,10 +34,10 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onStartShowcase;
 
   const HomeScreen({
-    Key? key,
+    super.key,
     this.summaryCardKey,
     this.onStartShowcase,
-  }) : super(key: key);
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -45,7 +48,6 @@ class _HomeScreenState extends State<HomeScreen> {
   String _searchQuery = '';
   bool _isSearching = false;
   late ConfettiController _confettiController;
-  final List<OverlayEntry> _overlayEntries = [];
   final Set<String> _collapsedCategories = {};
   String _currentSortMode = 'default';
 
@@ -113,23 +115,12 @@ class _HomeScreenState extends State<HomeScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _showCoinBurst(earned);
         _confettiController.play();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.stars_rounded, color: Colors.amber),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '🏆 Weekly Focus Target Complete! Jackpot: +$earned Coins!',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.indigo[800],
-            behavior: SnackBarBehavior.floating,
-          ),
+        FlexiUI.showSnackBar(
+          context,
+          message: '🏆 Weekly Focus Target Complete! Jackpot: +$earned Coins!',
+          icon: Icons.stars_rounded,
+          backgroundColor: Colors.indigo[800],
+          duration: const Duration(seconds: 3),
         );
       });
     }
@@ -139,24 +130,12 @@ class _HomeScreenState extends State<HomeScreen> {
       final earned = appState.focusCompletedEarned;
       appState.clearFocusCompletedEarned();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Colors.greenAccent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Focus Log Completed! Reward: 🪙 $earned Coins',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.teal[800],
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
+        FlexiUI.showSnackBar(
+          context,
+          message: 'Focus Log Completed! Reward: 🪙 $earned Coins',
+          icon: Icons.check_circle_rounded,
+          backgroundColor: Colors.teal[800],
+          duration: const Duration(seconds: 3),
         );
       });
     }
@@ -270,19 +249,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Row(
                         children: [
-                          ClipOval(
-                            child: SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: appState.userAvatar.isNotEmpty && File(appState.userAvatar).existsSync()
-                                  ? Image.file(File(appState.userAvatar), fit: BoxFit.cover)
-                                  : CustomAvatarRenderer(
-                                      avatarState: appState.profile?.avatarState != null
-                                          ? Map<String, String>.from(appState.profile!.avatarState!.map((k, v) => MapEntry(k, v.toString())))
-                                          : {'seed': 'default'},
-                                      equippedCustomItems: appState.getEquippedCustomItems(),
-                                      size: 40,
-                                    ),
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const ProfileScreen(),
+                                ),
+                              );
+                            },
+                            child: Tooltip(
+                              message: 'View Profile',
+                              child: _buildHeaderAvatar(appState, colors, isDark),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -315,7 +294,52 @@ class _HomeScreenState extends State<HomeScreen> {
                             },
                             child: _TrophyCounterWidget(trophies: appState.userTrophies),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: colors.primary.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.add_rounded, size: 20, color: colors.primary),
+                            ),
+                            tooltip: 'Create Tracker',
+                            onPressed: () async {
+                              HapticFeedback.lightImpact();
+                              final result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const CreateTrackerScreen(),
+                                ),
+                              );
+                              if (result == true && context.mounted) {
+                                final user = Supabase.instance.client.auth.currentUser;
+                                final isAnonymous = user == null || user.isAnonymous;
+                                
+                                ScaffoldMessenger.of(context).clearSnackBars();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(isAnonymous 
+                                      ? 'Tracker created locally! Sign in to back up your data to the cloud.' 
+                                      : 'Tracker created and synced to the cloud!'),
+                                    backgroundColor: Colors.green,
+                                    duration: const Duration(seconds: 4),
+                                    action: isAnonymous ? SnackBarAction(
+                                      textColor: Colors.white,
+                                      label: 'Sign In',
+                                      onPressed: () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => const LoginScreen()),
+                                        );
+                                      },
+                                    ) : null,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
                           IconButton(
                             icon: const Icon(Icons.help_outline),
                             tooltip: 'App Tour Guide',
@@ -607,7 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ],
 
-                 const SizedBox(height: 80), // Padding for bottom nav
+                 const SizedBox(height: 120), // Padding for bottom nav
               ],
             ),
           ),
@@ -662,14 +686,122 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  Widget _buildHeaderAvatar(AppState appState, AppThemeColors colors, bool isDark) {
+    final avatar = appState.userAvatar.trim();
+    final equippedCustoms = appState.getEquippedCustomItems();
+
+    Widget avatarWidget;
+
+    // 1. If custom shop items are equipped, CustomAvatarRenderer is needed for layered SVG rendering
+    if (equippedCustoms.isNotEmpty) {
+      avatarWidget = CustomAvatarRenderer(
+        avatarState: appState.profile?.avatarState != null
+            ? Map<String, String>.from(appState.profile!.avatarState!.map((k, v) => MapEntry(k, v.toString())))
+            : {'seed': 'default'},
+        equippedCustomItems: equippedCustoms,
+        size: 40,
+      );
+    } else if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
+      // 2. Remote URL avatar (DiceBear PNG, Google Sign-in photo, Supabase storage)
+      avatarWidget = Image.network(
+        avatar,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Center(
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.primary,
+                value: loadingProgress.expectedTotalBytes != null
+                    ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                    : null,
+              ),
+            ),
+          );
+        },
+        errorBuilder: (context, error, stackTrace) {
+          return _buildAvatarFallback(appState, colors);
+        },
+      );
+    } else if (avatar.isNotEmpty) {
+      // 3. Local file path safely verified without throwing on malformed paths
+      bool fileExists = false;
+      try {
+        fileExists = File(avatar).existsSync();
+      } catch (_) {
+        fileExists = false;
+      }
+
+      if (fileExists) {
+        avatarWidget = Image.file(
+          File(avatar),
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return _buildAvatarFallback(appState, colors);
+          },
+        );
+      } else {
+        avatarWidget = _buildAvatarFallback(appState, colors);
+      }
+    } else {
+      // 4. Default avatar fallback
+      avatarWidget = _buildAvatarFallback(appState, colors);
+    }
+
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: colors.surfaceContainerLow,
+        border: Border.all(
+          color: colors.primary.withValues(alpha: 0.35),
+          width: 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: colors.primary.withValues(alpha: 0.12),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: avatarWidget,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAvatarFallback(AppState appState, AppThemeColors colors) {
+    if (appState.profile?.avatarState != null) {
+      return CustomAvatarRenderer(
+        avatarState: Map<String, String>.from(
+          appState.profile!.avatarState!.map((k, v) => MapEntry(k, v.toString())),
+        ),
+        equippedCustomItems: appState.getEquippedCustomItems(),
+        size: 40,
+      );
+    }
+    return Container(
+      color: colors.primary.withValues(alpha: 0.1),
+      child: Icon(Icons.person, color: colors.primary, size: 24),
+    );
+  }
 }
 
 class SwipeableTrackerCard extends StatelessWidget {
   final Tracker tracker;
   final Category? category;
 
-  const SwipeableTrackerCard({Key? key, required this.tracker, this.category})
-    : super(key: key);
+  const SwipeableTrackerCard({super.key, required this.tracker, this.category});
 
   @override
   Widget build(BuildContext context) {
@@ -712,38 +844,43 @@ class SwipeableTrackerCard extends StatelessWidget {
               if (appState.isPro) {
                 try {
                   await appState.copyTracker(tracker);
-                  FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
+                  if (context.mounted) {
+                    FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
+                  }
                 } catch (e) {
-                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  if (context.mounted) {
+                    FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  }
                 }
                 return;
               }
 
               // Free tier
-              if (!appState.canCreateTracker) {
-                showTrackerLimitModal(context);
-                return;
-              }
-
               final bool adSuccess = await AdService.instance.showRewardedAd(
                 onRewardEarned: () {
                   developer.log('User watched ad to copy tracker', name: 'Monetization');
                 },
                 onFailed: () {
-                  FlexiUI.showSnackBar(
-                    context,
-                    message: 'No ads available currently. Please try again later or upgrade.',
-                    backgroundColor: Colors.orange,
-                  );
+                  if (context.mounted) {
+                    FlexiUI.showSnackBar(
+                      context,
+                      message: 'No ads available currently. Please try again later or upgrade.',
+                      backgroundColor: Colors.orange,
+                    );
+                  }
                 },
               );
 
               if (adSuccess) {
                 try {
                   await appState.copyTracker(tracker);
-                  FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
+                  if (context.mounted) {
+                    FlexiUI.showSuccessSnackBar(context, message: 'Tracker copied successfully!');
+                  }
                 } catch (e) {
-                  FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  if (context.mounted) {
+                    FlexiUI.showErrorSnackBar(context, message: ErrorMapper.map(e));
+                  }
                 }
               }
             },
@@ -1150,55 +1287,10 @@ Color _parseColor(String hexStr) {
   }
 }
 
-// ── Coin Counter Widget ──────────────────────────────────────────────────────
-class _CoinCounterWidget extends StatelessWidget {
-  final int coins;
-  const _CoinCounterWidget({Key? key, required this.coins}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: isDark ? 0.15 : 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: Colors.amber.shade400.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.monetization_on,
-            color: Colors.amber,
-            size: 16,
-          ),
-          const SizedBox(width: 4),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            transitionBuilder: (child, anim) =>
-                ScaleTransition(scale: anim, child: child),
-            child: Text(
-              '$coins',
-              key: ValueKey(coins),
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _TrophyCounterWidget extends StatelessWidget {
   final int trophies;
-  const _TrophyCounterWidget({Key? key, required this.trophies}) : super(key: key);
+  const _TrophyCounterWidget({required this.trophies});
 
   @override
   Widget build(BuildContext context) {
@@ -1265,273 +1357,16 @@ void _showHomeConfigureGoalSheet(BuildContext context, Tracker tracker, AppTheme
             );
             if (context.mounted) {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Goal set successfully! 🏆')),
-              );
+              FlexiUI.showSuccessSnackBar(context, message: 'Goal set successfully! 🏆');
             }
           } catch (e) {
             if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Failed to set goal: $e')),
-              );
+              FlexiUI.showErrorSnackBar(context, message: 'Failed to set goal: $e');
             }
             rethrow;
           }
         },
       );
     },
-  );
-}
-
-void _showHomeTrophiesBottomSheet(BuildContext context, Tracker tracker, AppThemeColors colors, bool isDark) async {
-  final appState = Provider.of<AppState>(context, listen: false);
-  await appState.fetchTrackerAchievements(tracker.id);
-
-  final entries = await appState.getEntries(tracker.id);
-
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) {
-      return Consumer<AppState>(
-        builder: (context, state, child) {
-          final achievements = state.trackerAchievements;
-          final unlockedCount = achievements.where((a) => a.isUnlocked).length;
-          final progressPercent = achievements.isEmpty
-              ? 0.0
-              : (unlockedCount / achievements.length);
-
-          double sumVal = 0.0;
-          if (tracker.targetFieldId != null) {
-            for (var entry in entries) {
-              sumVal += double.tryParse(entry.values[tracker.targetFieldId]?.toString() ?? '') ?? 0.0;
-            }
-          }
-          final latestVal = entries.isNotEmpty
-              ? (double.tryParse(entries.first.values[tracker.targetFieldId]?.toString() ?? '') ?? 0.0)
-              : 0.0;
-
-          final streaksList = achievements.where((a) => a.conditionType == 'streak').toList();
-          final journeyList = achievements.where((a) => a.conditionType != 'streak').toList();
-
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.75,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.grey[700] : Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Trophies & Milestones',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 16),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$unlockedCount / ${achievements.length} Unlocked',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.amber),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: progressPercent,
-                    minHeight: 8,
-                    backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                Expanded(
-                  child: ListView(
-                    children: [
-                      if (streaksList.isNotEmpty) ...[
-                        const Text('Consistency Badges', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        const SizedBox(height: 8),
-                        ...streaksList.map((ach) => _buildHomeAchievementRow(ach, tracker.currentStreak.toDouble(), colors, isDark)),
-                        const SizedBox(height: 20),
-                      ],
-                      if (journeyList.isNotEmpty) ...[
-                        const Text('Milestone Journey', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        const SizedBox(height: 8),
-                        ...journeyList.map((ach) {
-                          double cur = tracker.totalLogs.toDouble();
-                          if (ach.conditionType == 'accumulated_sum') cur = sumVal;
-                          if (ach.conditionType == 'target_value') cur = latestVal;
-                          return _buildHomeAchievementRow(ach, cur, colors, isDark);
-                        }),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    },
-  );
-}
-
-Widget _buildHomeAchievementRow(TrackerAchievement ach, double currentValue, AppThemeColors colors, bool isDark) {
-  final progressVal = (currentValue / ach.targetValue).clamp(0.0, 1.0);
-  
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: AnimatedOpacity(
-      duration: const Duration(milliseconds: 300),
-      opacity: ach.isUnlocked ? 1.0 : 0.5,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: ach.isUnlocked
-              ? Colors.amber.withValues(alpha: 0.05)
-              : (isDark ? Colors.grey[900] : Colors.grey[100]),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: ach.isUnlocked
-                ? Colors.amber.withValues(alpha: 0.3)
-                : Colors.transparent,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: ach.isUnlocked
-                    ? Colors.amber.withValues(alpha: 0.15)
-                    : (isDark ? Colors.grey[800] : Colors.grey[300]),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                ach.isUnlocked
-                    ? Icons.emoji_events_rounded
-                    : Icons.lock_outline_rounded,
-                color: ach.isUnlocked ? Colors.amber : Colors.grey,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ach.title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    ach.description,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  if (!ach.isUnlocked) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Progress: ${(progressVal * 100).toStringAsFixed(0)}%',
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          '${currentValue.toStringAsFixed(currentValue % 1 == 0 ? 0 : 1)}/${ach.targetValue.toStringAsFixed(ach.targetValue % 1 == 0 ? 0 : 1)}',
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: progressVal,
-                        minHeight: 4,
-                        backgroundColor: isDark ? Colors.grey[800] : Colors.grey[200],
-                        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-
-                  Row(
-                    children: [
-                      Icon(Icons.monetization_on, color: Colors.amber, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        '+${ach.coinReward}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.grey[300] : Colors.grey[700],
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Icon(Icons.military_tech_rounded, color: Colors.orange, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        '+${ach.trophyReward} Trophies',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.grey[300] : Colors.grey[700],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
   );
 }

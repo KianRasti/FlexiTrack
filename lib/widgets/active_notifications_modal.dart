@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../utils/theme.dart';
 
 class ActiveNotificationsModal extends StatelessWidget {
-  const ActiveNotificationsModal({Key? key}) : super(key: key);
+  const ActiveNotificationsModal({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +201,7 @@ class ActiveNotificationsModal extends StatelessWidget {
       ),
       trailing: Switch(
         value: tracker.notificationsEnabled,
-        activeColor: colors.primary,
+        activeThumbColor: colors.primary,
         onChanged: (bool value) {
           appState.toggleTrackerNotification(tracker, value);
         },

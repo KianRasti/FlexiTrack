@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/remote_broadcast_service.dart';
 import '../utils/theme.dart';
-import '../widgets/sakura_background.dart';
 
 class AdminBroadcastScreen extends StatefulWidget {
-  const AdminBroadcastScreen({Key? key}) : super(key: key);
+  const AdminBroadcastScreen({super.key});
 
   @override
   State<AdminBroadcastScreen> createState() => _AdminBroadcastScreenState();
@@ -357,7 +356,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _selectedType,
+                          initialValue: _selectedType,
                           decoration: const InputDecoration(
                             labelText: 'Message Type',
                             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -378,7 +377,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _selectedAudience,
+                          initialValue: _selectedAudience,
                           decoration: const InputDecoration(
                             labelText: 'Target Audience',
                             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -403,7 +402,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
-                    value: _selectedDisplayFormat,
+                    initialValue: _selectedDisplayFormat,
                     decoration: const InputDecoration(
                       labelText: 'Notification Display Format',
                       contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -525,7 +524,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: _sentBroadcasts.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (ctx, idx) {
                   final b = _sentBroadcasts[idx];
                   return _buildBroadcastAnalyticsCard(b, colors, isDark);
@@ -640,7 +639,7 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
               ),
               Switch(
                 value: b.isActive,
-                activeColor: Colors.green,
+                activeThumbColor: Colors.green,
                 onChanged: (_) => _toggleBroadcastStatus(b),
               ),
               IconButton(

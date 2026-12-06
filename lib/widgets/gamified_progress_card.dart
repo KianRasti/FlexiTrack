@@ -9,7 +9,7 @@ import '../screens/create_tracker_screen.dart';
 import '../utils/theme.dart';
 
 class GamifiedProgressCard extends StatefulWidget {
-  const GamifiedProgressCard({Key? key}) : super(key: key);
+  const GamifiedProgressCard({super.key});
 
   @override
   State<GamifiedProgressCard> createState() => _GamifiedProgressCardState();

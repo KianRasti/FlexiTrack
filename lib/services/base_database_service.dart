@@ -35,6 +35,7 @@ abstract class BaseDatabaseService {
   Future<List<TrackerAnalysis>> getAnalysesForTracker(String trackerId);
   Future<void> saveOverallAnalysis(TrackerAnalysis analysis);
   Future<List<TrackerAnalysis>> getOverallAnalyses();
+  Future<void> deleteOverallAnalysis(String id);
   Future<void> clearAllData();
   
   // Sync (ID-preserving)
@@ -67,4 +68,5 @@ abstract class BaseDatabaseService {
   Future<List<TrackerAchievement>> getTrackerAchievements(String trackerId);
   Future<List<TrackerAchievement>> evaluateTrackerAchievements(String trackerId, String entryId);
   Future<int> getCalculatedTrophyCount();
+  Future<int> getTotalUniqueLoggedDays();
 }

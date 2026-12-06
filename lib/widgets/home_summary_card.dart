@@ -16,13 +16,13 @@ class HomeSummaryCard extends StatefulWidget {
   final int trend;
 
   const HomeSummaryCard({
-    Key? key,
+    super.key,
     this.summaryCardKey,
     required this.totalEntries,
     required this.entriesPerDay,
     required this.maxEntries,
     required this.trend,
-  }) : super(key: key);
+  });
 
   @override
   State<HomeSummaryCard> createState() => _HomeSummaryCardState();

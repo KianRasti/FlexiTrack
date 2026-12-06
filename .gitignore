@@ -49,3 +49,6 @@ lib/env/env.g.dart
 *.keystore
 android/key.properties
 
+# Antigravity agent workspace config
+.agents/
+

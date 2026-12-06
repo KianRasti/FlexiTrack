@@ -4,14 +4,15 @@ import '../utils/theme.dart';
 class FlexiUI {
   /// Base function to display a clean, reliable, non-stacking SnackBar notification.
   /// Automatically clears old snackbars before presenting new ones to prevent queue stacking.
-  /// Features an explicit close (X) dismiss button and defaults to a 2.8 second auto-dismiss duration.
+  /// Features an explicit close (X) dismiss button, swipe-down dismiss, and a 3.2 second auto-fade duration.
   static void showSnackBar(
     BuildContext context, {
     required String message,
     IconData? icon,
     Color? backgroundColor,
     Color? textColor,
-    Duration duration = const Duration(milliseconds: 2800),
+    Duration duration = const Duration(milliseconds: 3200),
+    SnackBarAction? action,
   }) {
     if (!context.mounted) return;
     final scaffoldMessenger = ScaffoldMessenger.of(context);
@@ -22,6 +23,13 @@ class FlexiUI {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = backgroundColor ?? (isDark ? const Color(0xFF2D2D3D) : const Color(0xFF1E293B));
     final txt = textColor ?? Colors.white;
+
+    // Guaranteed fallback timer to ensure auto-fade even if pointer/accessibility holds focus
+    Future.delayed(duration, () {
+      try {
+        scaffoldMessenger.hideCurrentSnackBar();
+      } catch (_) {}
+    });
 
     scaffoldMessenger.showSnackBar(
       SnackBar(
@@ -41,24 +49,28 @@ class FlexiUI {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () {
-                  scaffoldMessenger.hideCurrentSnackBar();
-                },
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.all(4.0),
-                  child: Icon(Icons.close_rounded, color: txt.withValues(alpha: 0.8), size: 18),
+            if (action == null) ...[
+              const SizedBox(width: 8),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    scaffoldMessenger.hideCurrentSnackBar();
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4.0),
+                    child: Icon(Icons.close_rounded, color: txt.withValues(alpha: 0.8), size: 18),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
+        action: action,
         backgroundColor: bg,
         behavior: SnackBarBehavior.floating,
+        dismissDirection: DismissDirection.down,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         duration: duration,

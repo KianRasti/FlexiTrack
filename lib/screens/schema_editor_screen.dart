@@ -313,6 +313,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
               onReorderStart: (int index) {
                 HapticFeedback.heavyImpact();
               },
+              // ignore: deprecated_member_use
               onReorder: (oldIndex, newIndex) {
                 HapticFeedback.mediumImpact();
                 _handleReorder(oldIndex, newIndex);
@@ -372,7 +373,7 @@ class _SchemaEditorScreenState extends State<SchemaEditorScreen> {
                       ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
-                        value: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
+                        initialValue: dp['type']?.toString() ?? (dp['data_type']?.toString() ?? 'number'),
                         decoration: const InputDecoration(labelText: 'Data Type'),
                         items: const [
                           // ── Pro ─────────────────────────────────────────

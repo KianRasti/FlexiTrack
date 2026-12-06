@@ -6,7 +6,7 @@ import '../utils/theme.dart';
 import 'glass_container.dart';
 
 class FeedbackModal extends StatefulWidget {
-  const FeedbackModal({Key? key}) : super(key: key);
+  const FeedbackModal({super.key});
 
   @override
   State<FeedbackModal> createState() => _FeedbackModalState();
@@ -61,6 +61,7 @@ class _FeedbackModalState extends State<FeedbackModal> {
       if (success) {
         final oldCount = appState.feedbackCount;
         await appState.incrementFeedbackCount();
+        if (!mounted) return;
         final newCount = appState.feedbackCount;
 
         Navigator.pop(context);
@@ -243,8 +244,9 @@ class _FeedbackModalState extends State<FeedbackModal> {
                           );
                         }).toList(),
                         onChanged: (val) {
-                          if (val != null)
+                          if (val != null) {
                             setState(() => _selectedCategory = val);
+                          }
                         },
                       ),
                     ),

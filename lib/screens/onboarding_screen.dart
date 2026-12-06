@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import '../utils/theme.dart';
 import 'create_tracker_screen.dart';
 import 'analysis_screen.dart';
+import 'agent_copilot_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   final Function(int)? onNavigateToTab;
   final bool isDemoTour;
 
   const OnboardingScreen({
-    Key? key,
+    super.key,
     this.onNavigateToTab,
     this.isDemoTour = false,
-  }) : super(key: key);
+  });
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -20,7 +21,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
-  final int _totalPages = 6;
+  final int _totalPages = 7;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +109,56 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 2: Interactive Tracker Creation Demo
+                  // Page 2: Meet Felix 🤖
+                  _buildPage(
+                    icon: Icons.auto_awesome_rounded,
+                    iconColor: Colors.deepPurpleAccent,
+                    title: 'Meet Felix 🤖',
+                    description: 'Your autonomous AI companion. Build systems, log multiple trackers at once, and attach photo logs:',
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.deepPurpleAccent.withValues(alpha: 0.3)),
+                      ),
+                      child: Column(
+                        children: [
+                          _buildFeatureRow(Icons.architecture_rounded, Colors.deepPurpleAccent, 'Habit Architect', 'Designs custom fields, reminders & goals from simple text'),
+                          const SizedBox(height: 8),
+                          _buildFeatureRow(Icons.checklist_rtl_rounded, Colors.teal, 'Multi-Tracker Logging', 'Log running, water & reading in a single quick sentence'),
+                          const SizedBox(height: 8),
+                          _buildFeatureRow(Icons.photo_camera_rounded, Colors.amber, 'Multimodal Photos (Pro)', 'Snap meals, gym whiteboards & smartwatch summaries'),
+                          const SizedBox(height: 12),
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AgentCopilotScreen(),
+                                ),
+                              );
+                              if (mounted) {
+                                _pageController.nextPage(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.auto_awesome, size: 18),
+                            label: const Text('⚡ Say Hi to Felix', style: TextStyle(fontWeight: FontWeight.bold)),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.deepPurpleAccent,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // Page 3: Interactive Tracker Creation Demo
                   _buildPage(
                     icon: Icons.build_circle_rounded,
                     iconColor: Colors.purple,
@@ -164,7 +214,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 3: Useful Log Tracking & Goal Setup Explanation
+                  // Page 4: Useful Log Tracking & Goal Setup Explanation
                   _buildPage(
                     icon: Icons.edit_calendar_rounded,
                     iconColor: Colors.blue,
@@ -181,7 +231,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 4: Interactive AI Insights Demo
+                  // Page 5: Interactive AI Insights Demo
                   _buildPage(
                     icon: Icons.psychology_rounded,
                     iconColor: Colors.purpleAccent,
@@ -237,7 +287,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 5: Quests & Avatar Studio
+                  // Page 6: Quests & Avatar Studio
                   _buildPage(
                     icon: Icons.face_rounded,
                     iconColor: colors.primary,
@@ -252,7 +302,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
 
-                  // Page 6: Completion & Start Tracking
+                  // Page 7: Completion & Start Tracking
                   _buildPage(
                     icon: Icons.rocket_launch_rounded,
                     iconColor: Colors.teal,

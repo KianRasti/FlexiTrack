@@ -10,13 +10,13 @@ class GalaxyQuestView extends StatefulWidget {
   final bool isExpanded;
 
   const GalaxyQuestView({
-    Key? key,
+    super.key,
     required this.streakDays,
     required this.activeTheme,
     this.onTapSpaceship,
     this.height,
     this.isExpanded = false,
-  }) : super(key: key);
+  });
 
   @override
   State<GalaxyQuestView> createState() => _GalaxyQuestViewState();

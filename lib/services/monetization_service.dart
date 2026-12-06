@@ -12,7 +12,8 @@ class MonetizationService {
   MonetizationService._init();
 
   // Tier Limits
-  static const int maxFreeTrackers = 7;
+  // NOTE: trackers are UNLIMITED on every tier by product decision. The old
+  // maxFreeTrackers cap has been removed and must not be reintroduced.
   static const int maxFreeAnalysesPerMonth = 5;
 
   bool _isPro = false;

@@ -15,18 +15,20 @@ import 'package:showcaseview/showcaseview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/home_screen.dart';
 import 'screens/profile_screen.dart';
-import 'screens/create_tracker_screen.dart';
+import 'screens/agent_copilot_screen.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/settings_screen.dart';
-import 'screens/login_screen.dart';
 import 'screens/update_password_screen.dart';
 import 'screens/tracker_view_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'widgets/felix_animations.dart';
 import 'services/telemetry_service.dart';
+import 'services/acquisition_service.dart';
 import 'services/notification_service.dart';
 import 'services/remote_broadcast_service.dart';
 import 'services/navigation_service.dart';
-import 'services/database_service.dart';
+import 'services/sync_engine.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'services/ad_service.dart';
@@ -52,6 +54,7 @@ void main() async {
   await MobileAds.instance.initialize();
   await Supabase.initialize(
     url: Env.supabaseUrl,
+    // ignore: deprecated_member_use
     anonKey: Env.supabaseAnonKey,
   );
 
@@ -67,7 +70,7 @@ void main() async {
 }
 
 class FlexiTrackApp extends StatelessWidget {
-  const FlexiTrackApp({Key? key}) : super(key: key);
+  const FlexiTrackApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +108,7 @@ class FlexiTrackApp extends StatelessWidget {
               child: child!,
             );
           },
+          // ignore: deprecated_member_use
           home: ShowCaseWidget(builder: (context) => const MainLayout()),
         );
       },
@@ -125,13 +129,13 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 }
 
 class MainLayout extends StatefulWidget {
-  const MainLayout({Key? key}) : super(key: key);
+  const MainLayout({super.key});
 
   @override
   State<MainLayout> createState() => _MainLayoutState();
 }
 
-class _MainLayoutState extends State<MainLayout> {
+class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   final GlobalKey _one = GlobalKey(); // Summary Card
   final GlobalKey _two = GlobalKey(); // FAB Add Tracker
@@ -140,6 +144,7 @@ class _MainLayoutState extends State<MainLayout> {
   final GlobalKey _five = GlobalKey(); // Settings Nav Item
   StreamSubscription<Uri>? _deepLinkSub;
   StreamSubscription<String>? _notifSub;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   VoidCallback? _appStateListener;
 
   late final List<Widget> _screens;
@@ -199,6 +204,7 @@ class _MainLayoutState extends State<MainLayout> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _screens = [
       HomeScreen(
         summaryCardKey: _one,
@@ -217,9 +223,19 @@ class _MainLayoutState extends State<MainLayout> {
       _redirectToTracker(trackerId);
     });
 
+    // Drain outbox and pull delta whenever network connection is restored
+    _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
+      if (results.any((r) => r != ConnectivityResult.none)) {
+        developer.log('NETWORK: Connection restored. Flushing outbox & pulling delta...', name: 'Sync');
+        SyncEngine().drainOutbox();
+        SyncEngine().pullIncrementalDelta();
+      }
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<AppState>();
       TelemetryService().triggerDailyPulse(state);
+      AcquisitionService().init();
       RemoteBroadcastService.instance.init(context, state);
       _checkFirstLaunch();
 
@@ -235,9 +251,29 @@ class _MainLayoutState extends State<MainLayout> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      developer.log('LIFECYCLE: App resumed. Flushing outbox and checking remote delta...', name: 'Sync');
+      SyncEngine().drainOutbox();
+      SyncEngine().pullIncrementalDelta();
+      if (mounted) {
+        final appState = context.read<AppState>();
+        RemoteBroadcastService.instance.init(context, appState);
+      }
+    } else if (state == AppLifecycleState.paused) {
+      developer.log('LIFECYCLE: App paused. Suspending realtime channels to preserve battery...', name: 'Sync');
+      RemoteBroadcastService.instance.dispose();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
     _notifSub?.cancel();
+    _connectivitySub?.cancel();
+    RemoteBroadcastService.instance.dispose();
     // Remove the provider listener to avoid leaks
     final state = context.read<AppState>();
     if (_appStateListener != null) state.removeListener(_appStateListener!);
@@ -307,19 +343,8 @@ class _MainLayoutState extends State<MainLayout> {
     }
 
     final isFirstLaunch = prefs.getBool('is_first_launch') ?? true;
-    if (isFirstLaunch && mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => OnboardingScreen(
-            onNavigateToTab: (index) {
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
-          ),
-        ),
-      );
+    if (isFirstLaunch) {
+      // Direct initial launch straight to HomeScreen with Quick Guide & Shortcuts overlay
       await prefs.setBool('is_first_launch', false);
     }
   }
@@ -334,6 +359,7 @@ class _MainLayoutState extends State<MainLayout> {
       nameController.text = currentName;
     }
 
+    if (!mounted) return;
     await showDialog(
       context: context,
       barrierDismissible: false,
@@ -849,52 +875,45 @@ class _MainLayoutState extends State<MainLayout> {
       body: _screens[_selectedIndex],
       floatingActionButton: Showcase(
         key: _two,
-        title: 'Create Custom Trackers',
-        description: 'Launch new habit metrics, log parameters, or let our AI auto-generate customized tracking schemas based on your goal descriptions.',
+        title: 'Felix',
+        description: 'Chat with Felix to build trackers, log activities across multiple habits at once, analyze streaks, or attach photos for smart logging.',
         child: FloatingActionButton(
-          onPressed: () async {
-            final appState = Provider.of<AppState>(context, listen: false);
-            final navigateAndShowSnackBar = () async {
-              final result = await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const CreateTrackerScreen(),
-                ),
-              );
-              if (result == true && context.mounted) {
-                final user = Supabase.instance.client.auth.currentUser;
-                final isAnonymous = user == null || user.isAnonymous;
-                
-                ScaffoldMessenger.of(context).clearSnackBars();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(isAnonymous 
-                      ? 'Tracker created locally! Sign in to back up your data to the cloud.' 
-                      : 'Tracker created and synced to the cloud!'),
-                    backgroundColor: Colors.green,
-                    duration: const Duration(seconds: 7),
-                    action: isAnonymous ? SnackBarAction(
-                      textColor: Colors.white,
-                      label: 'Sign In',
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        );
-                      },
-                    ) : null,
-                  ),
-                );
-              }
-            };
-
-            await navigateAndShowSnackBar();
+          tooltip: 'Felix',
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AgentCopilotScreen()),
+            );
           },
-          backgroundColor: colors.primary,
-          foregroundColor: colors.onPrimary,
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          elevation: 6,
           shape: const CircleBorder(),
-          elevation: 8,
-          child: const Icon(Icons.add, size: 28),
+          child: FelixAmbientPulse(
+            glowColor: colors.primary,
+            maxScale: 1.05,
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [colors.primary, colors.secondary],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.primary.withValues(alpha: 0.35),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.auto_awesome, size: 26, color: Colors.white),
+            ),
+          ),
         ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
